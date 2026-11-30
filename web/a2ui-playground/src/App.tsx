@@ -1,18 +1,22 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
+  type KeyboardEvent,
 } from 'react';
-import type { ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import { Badge, Button, Empty, List, Modal, Progress, Tag, message } from 'antd';
-import { createJsonlStream, init, parseJsonl, treeBuild } from '@a2ui/core';
-import type { JsonlStreamParser, SurfaceTree } from '@a2ui/core';
-// .jsonl 文件为唯一数据源，通过 Vite raw 导入为字符串
+import {
+  Badge,
+  Button,
+  Empty,
+  List,
+  Modal,
+  Select,
+  Switch,
+  Tag,
+  message,
+} from 'antd';
+import type { JsonlStreamParser } from '@a2ui/core';
 import simpleTextJsonl from '@a2ui/core/mock/simple-text.jsonl?raw';
 import columnTextsJsonl from '@a2ui/core/mock/column-texts.jsonl?raw';
 import cardDemoJsonl from '@a2ui/core/mock/card-demo.jsonl?raw';
@@ -20,91 +24,49 @@ import bindingDemoJsonl from '@a2ui/core/mock/binding-demo.jsonl?raw';
 import bindingCheckJsonl from '@a2ui/core/mock/binding-check.jsonl?raw';
 import shoppingCartJsonl from '@a2ui/core/mock/shopping-cart.jsonl?raw';
 import localUpdateJsonl from '@a2ui/core/mock/local-update.jsonl?raw';
-import { attachChildren, renderMap } from '@a2ui/react';
+import { A2UIView, useA2UI } from '@a2ui/react';
+import './App.css';
 
-// 应用启动时创建 store 实例，把 React 渲染表与子节点挂载策略注入 core
-const store = init({ renderMap, attachChildren });
-
-/** 四份 mock 拼接成一次完整流；末尾已有换行，段间再加一个只是空行，会被跳过 */
 const FULL_JSONL = `${simpleTextJsonl}\n${columnTextsJsonl}\n${cardDemoJsonl}\n${bindingDemoJsonl}`;
-/** 模拟 chunk 大小与间隔，越小越能看出"逐步组合"的过程 */
 const CHUNK_SIZE = 24;
-const CHUNK_INTERVAL = 60;
-
-const DEMOS = {
-  full: { label: '完整流', jsonl: FULL_JSONL },
-  binding: { label: '数据绑定', jsonl: bindingCheckJsonl },
-  cart: { label: '购物车', jsonl: shoppingCartJsonl },
-  local: { label: '本地更新', jsonl: localUpdateJsonl },
-} as const;
-type DemoId = keyof typeof DEMOS;
-
-/** 绑定 demo 播放结束后再推一次，用来确认画面跟着模型变 */
-const BINDING_UPDATE = [
-  JSON.stringify({
-    dataModelUpdate: {
-      surfaceId: 'binding-check',
-      path: '/profile',
-      contents: [{ key: 'name', valueString: 'Bob' }],
-    },
-  }),
-  JSON.stringify({
-    dataModelUpdate: {
-      surfaceId: 'binding-check',
-      path: '/items',
-      contents: [
-        { key: 'a', valueMap: [{ key: 'title', valueString: 'Gamma' }] },
-        { key: 'b', valueMap: [{ key: 'title', valueString: 'Delta' }] },
-      ],
-    },
-  }),
-].join('\n');
-
-/** 购物车 demo：整棵模型替换（省略 path），需带上仍要保留的字段 */
-const CART_UPDATE = [
-  JSON.stringify({
-    dataModelUpdate: {
-      surfaceId: 'shopping-cart',
-      contents: [
-        { key: 'title', valueString: '购物车' },
-        { key: 'subtitle', valueString: '2 件商品' },
-        {
-          key: 'items',
-          valueMap: [
-            {
-              key: 'espresso',
-              valueMap: [
-                { key: 'name', valueString: '意式浓缩' },
-                { key: 'detail', valueString: '×2 · ¥36.00' },
-              ],
-            },
-            {
-              key: 'matcha',
-              valueMap: [
-                { key: 'name', valueString: '抹茶拿铁' },
-                { key: 'detail', valueString: '×1 · ¥28.00' },
-              ],
-            },
-          ],
-        },
-        {
-          key: 'summary',
-          valueMap: [
-            { key: 'count', valueString: '共 3 件' },
-            { key: 'total', valueString: '合计 ¥64.00' },
-          ],
-        },
-      ],
-    },
-  }),
-].join('\n');
-
-/**
- * 预览容器 → React root。
- * 必须挂在 globalThis 上：HMR 会重新执行本模块，模块级变量会被重置，
- * 导致对同一容器重复 createRoot（"container has already been passed to createRoot()"）。
- */
+const CHUNK_INTERVAL = 40;
 const AGENT_URL = '/agent';
+const CHAT_URL = '/chat';
+
+const SCENARIOS = {
+  local: { label: '本地更新', mode: 'local' as const, jsonl: localUpdateJsonl },
+  cart: { label: '购物车', mode: 'local' as const, jsonl: shoppingCartJsonl },
+  binding: { label: '数据绑定', mode: 'local' as const, jsonl: bindingCheckJsonl },
+  full: { label: '完整流', mode: 'local' as const, jsonl: FULL_JSONL },
+  agent: { label: '服务端 Agent (SSE)', mode: 'agent' as const, jsonl: '' },
+} as const;
+
+type ScenarioId = keyof typeof SCENARIOS;
+
+type ChatRole = 'user' | 'agent';
+
+type ChatStreamStatus = 'connecting' | 'generating' | 'done' | 'error';
+
+type ChatMessage = {
+  id: string;
+  role: ChatRole;
+  content: string;
+  status?: ChatStreamStatus;
+  streaming?: boolean;
+};
+
+type ChatSseEvent =
+  | { type: 'status'; status: ChatStreamStatus; model?: string }
+  | { type: 'delta'; text: string }
+  | { type: 'done'; reply: string; model: string }
+  | { type: 'error'; error: string };
+
+const CHAT_STATUS_LABEL: Record<ChatStreamStatus, string> = {
+  connecting: '连接模型中…',
+  generating: '生成中…',
+  done: '完成',
+  error: '失败',
+};
 
 type AguiEvent = {
   type?: string;
@@ -120,7 +82,6 @@ function buildAgentBody(userText: string) {
   };
 }
 
-/** 从 AG-UI 事件里抽出 CUSTOM name=a2ui 的 A2UI 消息，拼成 JSONL */
 function a2uiJsonlFromEvents(events: AguiEvent[]): string {
   return events
     .filter((event) => event.type === 'CUSTOM' && event.name === 'a2ui' && event.value)
@@ -128,123 +89,285 @@ function a2uiJsonlFromEvents(events: AguiEvent[]): string {
     .join('\n');
 }
 
-const ROOT_REGISTRY_KEY = '__a2uiPreviewRoots__';
+function countA2uiMessages(jsonl: string): number {
+  return jsonl
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean).length;
+}
 
-function getRootRegistry(): WeakMap<HTMLDivElement, Root> {
-  const holder = globalThis as typeof globalThis & Record<string, unknown>;
-  if (!(holder[ROOT_REGISTRY_KEY] instanceof WeakMap)) {
-    holder[ROOT_REGISTRY_KEY] = new WeakMap<HTMLDivElement, Root>();
-  }
-  return holder[ROOT_REGISTRY_KEY] as WeakMap<HTMLDivElement, Root>;
+function summarizeLocalRun(scenarioId: ScenarioId, jsonl: string) {
+  const lines = jsonl.split(/\r?\n/).filter((line) => line.trim());
+  return {
+    mock: scenarioId,
+    a2uiMessageCount: lines.length,
+    protocolChunkCount: Math.ceil(jsonl.length / CHUNK_SIZE),
+    jsonlBytes: new TextEncoder().encode(jsonl).length,
+    streamMode: 'jsonl-chunks',
+  };
+}
+
+function summarizeAgentRun(events: AguiEvent[], jsonl: string) {
+  return {
+    mock: 'agent-server',
+    a2uiMessageCount: countA2uiMessages(jsonl),
+    protocolChunkCount: events.length,
+    jsonlBytes: new TextEncoder().encode(jsonl).length,
+    streamMode: 'agui-sse',
+  };
 }
 
 export default function App() {
-  const state = useSyncExternalStore(
-    store.subscribe,
-    () => store.getState(),
-  );
+  const { state, trees, createStream } = useA2UI();
+  const [scenarioId, setScenarioId] = useState<ScenarioId>('local');
+  const [chatOnly, setChatOnly] = useState(false);
+  const [input, setInput] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [lastJsonl, setLastJsonl] = useState('');
   const [storeModalOpen, setStoreModalOpen] = useState(false);
   const [errorModalOpen, setErrorModalOpen] = useState(false);
-  const [agentModalOpen, setAgentModalOpen] = useState(false);
-  const [agentLoading, setAgentLoading] = useState(false);
-  const [agentResult, setAgentResult] = useState<string>('');
+  const [jsonModalOpen, setJsonModalOpen] = useState(false);
 
-  // 流式播放状态：模拟 server 逐 chunk 下发
-  const [demoId, setDemoId] = useState<DemoId>('full');
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [previewText, setPreviewText] = useState('');
   const timerRef = useRef<number | null>(null);
   const streamRef = useRef<JsonlStreamParser | null>(null);
-  const jsonl = DEMOS[demoId].jsonl;
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  // store 变化时重新组装组件树
-  const trees = useMemo(() => treeBuild(), [state]);
-
-  /** 重新开始一次流式输出：先清空 store 数据，再按 chunk 逐步 push */
-  const startStream = useCallback(() => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    // 默认 reset：清空上一次的数据，但保留 init() 注入的 renderMap
-    const stream = createJsonlStream();
-    streamRef.current = stream;
-    setIsStreaming(true);
-    setProgress(0);
-
-    let offset = 0;
-    const step = () => {
-      if (streamRef.current !== stream) return; // 已被新一轮播放替换
-      if (offset >= jsonl.length) {
-        stream.flush();
-        setIsStreaming(false);
-        setProgress(100);
-        timerRef.current = null;
-        return;
-      }
-      stream.push(jsonl.slice(offset, offset + CHUNK_SIZE));
-      offset += CHUNK_SIZE;
-      setProgress(Math.min(100, Math.round((offset / jsonl.length) * 100)));
-      timerRef.current = window.setTimeout(step, CHUNK_INTERVAL);
-    };
-    step();
-  }, [jsonl]);
-
-  // 首屏自动播放一次；卸载时清理未完成的定时器
   useEffect(() => {
-    startStream();
-    return () => {
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isStreaming]);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  const appendMessage = useCallback((role: ChatRole, content: string) => {
+    const id = `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setMessages((prev) => [...prev, { id, role, content }]);
+    return id;
+  }, []);
+
+  const patchMessage = useCallback(
+    (id: string, patch: Partial<ChatMessage> | ((prev: ChatMessage) => ChatMessage)) => {
+      setMessages((prev) =>
+        prev.map((msg) => {
+          if (msg.id !== id) return msg;
+          return typeof patch === 'function' ? patch(msg) : { ...msg, ...patch };
+        }),
+      );
+    },
+    [],
+  );
+
+  const streamLocalJsonl = useCallback(
+    (jsonl: string) =>
+      new Promise<void>((resolve) => {
+        if (timerRef.current !== null) {
+          clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+        const stream = createStream({ reset: true });
+        streamRef.current = stream;
+        setIsStreaming(true);
+        setLastJsonl(jsonl);
+
+        let offset = 0;
+        const step = () => {
+          if (streamRef.current !== stream) return;
+          if (offset >= jsonl.length) {
+            stream.flush();
+            setIsStreaming(false);
+            timerRef.current = null;
+            resolve();
+            return;
+          }
+          stream.push(jsonl.slice(offset, offset + CHUNK_SIZE));
+          offset += CHUNK_SIZE;
+          timerRef.current = window.setTimeout(step, CHUNK_INTERVAL);
+        };
+        step();
+      }),
+    [createStream],
+  );
+
+  const runModelChat = useCallback(
+    async (userText: string, assistantId: string) => {
+      abortRef.current?.abort();
+      const ac = new AbortController();
+      abortRef.current = ac;
+      setIsStreaming(true);
+      patchMessage(assistantId, {
+        content: '',
+        status: 'connecting',
+        streaming: true,
+      });
+
+      try {
+        const history = messages
+          .filter((msg) => msg.role === 'user' || msg.role === 'agent')
+          .filter((msg) => msg.id !== assistantId)
+          .filter((msg) => !msg.streaming && msg.status !== 'error')
+          .slice(-12)
+          .map((msg) => ({
+            role: (msg.role === 'user' ? 'user' : 'assistant') as
+              | 'user'
+              | 'assistant',
+            content: msg.content,
+          }));
+
+        const res = await fetch(CHAT_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+          },
+          body: JSON.stringify({
+            messages: [...history, { role: 'user', content: userText }],
+          }),
+          signal: ac.signal,
+        });
+
+        if (!res.ok) {
+          const text = await res.text();
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const data = JSON.parse(text) as { error?: string };
+            if (data.error) errMsg = data.error;
+          } catch {
+            if (text.trim()) errMsg = text.trim();
+          }
+          throw new Error(errMsg);
+        }
+
+        const reader = res.body?.getReader();
+        if (!reader) throw new Error('response body is empty');
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let reply = '';
+        let model = '';
+        let sawDone = false;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split('\n\n');
+          buffer = chunks.pop() ?? '';
+
+          for (const chunk of chunks) {
+            const dataLine = chunk
+              .split('\n')
+              .map((line) => line.trim())
+              .find((line) => line.startsWith('data:'));
+            if (!dataLine) continue;
+            const payload = dataLine.slice('data:'.length).trim();
+            if (!payload) continue;
+
+            const event = JSON.parse(payload) as ChatSseEvent;
+            if (event.type === 'status') {
+              patchMessage(assistantId, {
+                status: event.status,
+                streaming: event.status !== 'done' && event.status !== 'error',
+              });
+              if (event.model) model = event.model;
+              continue;
+            }
+            if (event.type === 'delta') {
+              reply += event.text;
+              patchMessage(assistantId, {
+                content: reply,
+                status: 'generating',
+                streaming: true,
+              });
+              continue;
+            }
+            if (event.type === 'done') {
+              sawDone = true;
+              reply = event.reply || reply;
+              model = event.model || model;
+              patchMessage(assistantId, {
+                content: reply,
+                status: 'done',
+                streaming: false,
+              });
+              continue;
+            }
+            if (event.type === 'error') {
+              throw new Error(event.error || '模型流式调用失败');
+            }
+          }
+        }
+
+        if (!sawDone) {
+          const finalReply = reply.trim();
+          if (!finalReply) throw new Error('模型返回空内容');
+          patchMessage(assistantId, {
+            content: finalReply,
+            status: 'done',
+            streaming: false,
+          });
+        }
+
+        return { reply, model };
+      } catch (err) {
+        if (ac.signal.aborted) {
+          patchMessage(assistantId, (prev) => ({
+            ...prev,
+            status: 'error',
+            streaming: false,
+            content: prev.content || '已取消',
+          }));
+          throw err;
+        }
+        const errText = err instanceof Error ? err.message : String(err);
+        patchMessage(assistantId, {
+          content: errText,
+          status: 'error',
+          streaming: false,
+        });
+        throw err;
+      } finally {
+        setIsStreaming(false);
       }
-    };
-  }, [startStream]);
+    },
+    [messages, patchMessage],
+  );
 
-  const pushBindingUpdate = useCallback(() => {
-    parseJsonl(BINDING_UPDATE, { reset: false });
-  }, []);
+  const runAgentSse = useCallback(
+    async (userText: string) => {
+      abortRef.current?.abort();
+      const ac = new AbortController();
+      abortRef.current = ac;
+      setIsStreaming(true);
 
-  const pushCartUpdate = useCallback(() => {
-    parseJsonl(CART_UPDATE, { reset: false });
-  }, []);
-
-  /** 调用 playground-server /agent；sse=false 一次拿齐，sse=true 边收边 parse */
-  const callAgent = useCallback(async (useSse: boolean) => {
-    setAgentLoading(true);
-    try {
-      const url = useSse ? AGENT_URL : `${AGENT_URL}?sse=false`;
-      const res = await fetch(url, {
+      const res = await fetch(AGENT_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Accept: useSse ? 'text/event-stream' : 'application/json',
+          Accept: 'text/event-stream',
         },
-        body: JSON.stringify(buildAgentBody('本地更新')),
+        body: JSON.stringify(buildAgentBody(userText)),
+        signal: ac.signal,
       });
       if (!res.ok) {
         const text = await res.text();
         throw new Error(`HTTP ${res.status}: ${text}`);
       }
 
-      if (!useSse) {
-        const data = (await res.json()) as { sse?: boolean; events?: AguiEvent[] };
-        const events = Array.isArray(data.events) ? data.events : [];
-        const jsonl = a2uiJsonlFromEvents(events);
-        parseJsonl(jsonl, { reset: true });
-        setAgentResult(JSON.stringify(data, null, 2));
-        setAgentModalOpen(true);
-        message.success(`agent JSON：${events.length} 条事件已渲染`);
-        return;
-      }
-
       const reader = res.body?.getReader();
       if (!reader) throw new Error('response body is empty');
+
       const decoder = new TextDecoder();
       let buffer = '';
       const events: AguiEvent[] = [];
-      const stream = createJsonlStream({ reset: true });
+      const stream = createStream({ reset: true });
+      streamRef.current = stream;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -268,171 +391,224 @@ export default function App() {
         }
       }
       stream.flush();
-      setAgentResult(JSON.stringify({ sse: true, events }, null, 2));
-      setAgentModalOpen(true);
-      message.success(`agent SSE：${events.length} 条事件已流式渲染`);
-    } catch (err) {
-      const text = err instanceof Error ? err.message : String(err);
-      message.error(`agent 请求失败：${text}`);
-      setAgentResult(text);
-      setAgentModalOpen(true);
-    } finally {
-      setAgentLoading(false);
-    }
-  }, []);
-
-  // 预览区使用独立的 React root 渲染，与主应用隔离
-  const previewRef = useRef<HTMLDivElement>(null);
-  const previewContainerRef = useRef<HTMLDivElement | null>(null);
-
-  // 同一个容器只允许 createRoot 一次（HMR 会重复执行 effect）
-  useEffect(() => {
-    const container = previewRef.current;
-    if (!container) return;
-    previewContainerRef.current = container;
-
-    const registry = getRootRegistry();
-    let root = registry.get(container);
-    if (!root) {
-      root = createRoot(container);
-      registry.set(container, root);
-    }
-    // createRoot(root).render(组件树)。渲染是异步的，下一帧再读预览文本做绑定核对
-    root.render(<TreePreview trees={trees} />);
-    let cancelled = false;
-    let secondFrame = 0;
-    const firstFrame = requestAnimationFrame(() => {
-      secondFrame = requestAnimationFrame(() => {
-        if (!cancelled) setPreviewText(container.innerText);
-      });
-    });
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(firstFrame);
-      cancelAnimationFrame(secondFrame);
-    };
-  }, [trees]);
-
-  // 容器真正脱离文档（页面卸载）时销毁 root；HMR 时容器仍在文档中，复用原 root。
-  // 卸载延迟到当前任务之后，避免在 React 渲染期间同步 unmount 触发竞态警告。
-  useEffect(
-    () => () => {
-      const container = previewContainerRef.current;
-      if (!container) return;
-      const registry = getRootRegistry();
-      const root = registry.get(container);
-      if (!root) return;
-      setTimeout(() => {
-        if (!container.isConnected) {
-          registry.delete(container);
-          root.unmount();
-        }
-      }, 0);
+      const jsonl = a2uiJsonlFromEvents(events);
+      setLastJsonl(jsonl);
+      setIsStreaming(false);
+      return { events, jsonl };
     },
-    [],
+    [createStream],
   );
 
+  const handleSend = useCallback(async () => {
+    const text = input.trim();
+    if (!text || isStreaming) return;
+
+    setInput('');
+    appendMessage('user', text);
+
+    try {
+      if (chatOnly) {
+        const assistantId = appendMessage('agent', '');
+        patchMessage(assistantId, {
+          status: 'connecting',
+          streaming: true,
+        });
+        await runModelChat(text, assistantId);
+        return;
+      }
+
+      const scenario = SCENARIOS[scenarioId];
+      if (scenario.mode === 'local') {
+        await streamLocalJsonl(scenario.jsonl);
+        appendMessage(
+          'agent',
+          `Agent 完成: ${JSON.stringify(summarizeLocalRun(scenarioId, scenario.jsonl))}`,
+        );
+        return;
+      }
+
+      const { events, jsonl } = await runAgentSse(text);
+      appendMessage(
+        'agent',
+        `Agent 完成: ${JSON.stringify(summarizeAgentRun(events, jsonl))}`,
+      );
+    } catch (err) {
+      setIsStreaming(false);
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      const errText = err instanceof Error ? err.message : String(err);
+      if (!chatOnly) {
+        appendMessage('agent', `Agent 失败: ${errText}`);
+      }
+      message.error(errText);
+    }
+  }, [
+    appendMessage,
+    chatOnly,
+    input,
+    isStreaming,
+    patchMessage,
+    runAgentSse,
+    runModelChat,
+    scenarioId,
+    streamLocalJsonl,
+  ]);
+
+  const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void handleSend();
+    }
+  };
+
   return (
-    <div style={{ padding: 24 }}>
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <Button type="primary" onClick={() => setStoreModalOpen(true)}>
-          查看 store
-        </Button>
-        <Badge count={state.errors.length} size="small">
-          <Button
-            danger={state.errors.length > 0}
-            onClick={() => setErrorModalOpen(true)}
+    <div className="playground">
+      <aside className="chat-pane">
+        <div className="chat-header">
+          <h1>Agent 对话</h1>
+          <p>
+            左侧模拟与 Agent 对话；右侧预览由 A2UI JSONL / AG-UI SSE 流式生成。
+            开启「仅模型对话」后只走 <code>/chat</code>，不渲染 A2UI。
+          </p>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              marginBottom: 12,
+            }}
           >
-            查看错误
-          </Button>
-        </Badge>
-        <Button loading={agentLoading} onClick={() => callAgent(false)}>
-          测试 agent (JSON)
-        </Button>
-        <Button loading={agentLoading} onClick={() => callAgent(true)}>
-          测试 agent (SSE)
-        </Button>
-      </div>
+            <span style={{ fontSize: 13, color: '#374151' }}>仅模型对话</span>
+            <Switch
+              checked={chatOnly}
+              onChange={setChatOnly}
+              checkedChildren="开"
+              unCheckedChildren="关"
+            />
+          </div>
+          <Select
+            style={{ width: '100%' }}
+            value={scenarioId}
+            disabled={chatOnly}
+            onChange={(value) => setScenarioId(value)}
+            options={Object.entries(SCENARIOS).map(([value, item]) => ({
+              value,
+              label: `${item.mode === 'local' ? '本地模拟流 · ' : ''}${item.label}`,
+            }))}
+          />
+        </div>
 
-      <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-        {(Object.keys(DEMOS) as DemoId[]).map((id) => (
-          <Button
-            key={id}
-            type={demoId === id ? 'primary' : 'default'}
-            disabled={isStreaming && demoId === id}
-            onClick={() => setDemoId(id)}
+        <div className="chat-messages">
+          {messages.length === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="发送一条消息开始对话"
+            />
+          ) : (
+            messages.map((msg) => (
+              <div key={msg.id} className={`bubble-row ${msg.role}`}>
+                <div
+                  className={`bubble ${msg.role}${msg.streaming ? ' streaming' : ''}${
+                    msg.status === 'error' ? ' error' : ''
+                  }`}
+                >
+                  {msg.role === 'agent' && msg.status && msg.status !== 'done' ? (
+                    <div className={`bubble-status ${msg.status}`}>
+                      {CHAT_STATUS_LABEL[msg.status]}
+                    </div>
+                  ) : null}
+                  {msg.content ? (
+                    <span>
+                      {msg.content}
+                      {msg.streaming ? <span className="stream-cursor" /> : null}
+                    </span>
+                  ) : msg.streaming ? (
+                    <span className="stream-placeholder">等待输出…</span>
+                  ) : null}
+                </div>
+              </div>
+            ))
+          )}
+          <div ref={chatEndRef} />
+        </div>
+
+        <div className="chat-composer">
+          <textarea
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={onComposerKeyDown}
+            placeholder="输入消息…（Enter 发送，Shift+Enter 换行）"
+            disabled={isStreaming}
+          />
+          <div className="composer-actions">
+            <Button
+              type="primary"
+              loading={isStreaming}
+              onClick={() => void handleSend()}
+              disabled={!input.trim()}
+            >
+              发送
+            </Button>
+          </div>
+        </div>
+      </aside>
+
+      <main className="preview-pane">
+        <div className="preview-toolbar">
+          <div className="preview-title">
+            {chatOnly ? '模型对话测试' : 'A2UI Playground'}
+          </div>
+          {!chatOnly ? (
+            <>
+              <Button type="primary" onClick={() => setStoreModalOpen(true)}>
+                查看 store
+              </Button>
+              <Badge count={state.errors.length} size="small">
+                <Button
+                  danger={state.errors.length > 0}
+                  onClick={() => setErrorModalOpen(true)}
+                >
+                  查看错误
+                </Button>
+              </Badge>
+              <Button onClick={() => setJsonModalOpen(true)} disabled={!lastJsonl}>
+                查看 A2UI JSON
+              </Button>
+            </>
+          ) : null}
+          <Tag
+            color={
+              isStreaming
+                ? 'processing'
+                : chatOnly
+                  ? 'blue'
+                  : trees.some((t) => t.rootVnode)
+                    ? 'success'
+                    : 'default'
+            }
           >
-            {DEMOS[id].label}
-          </Button>
-        ))}
-      </div>
-
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 16 }}>
-        <Button onClick={startStream} disabled={isStreaming}>
-          {isStreaming ? '流式接收中…' : '重新播放'}
-        </Button>
-        {demoId === 'binding' ? (
-          <Button onClick={pushBindingUpdate} disabled={isStreaming}>
-            推送 dataModelUpdate
-          </Button>
-        ) : null}
-        {demoId === 'cart' ? (
-          <Button onClick={pushCartUpdate} disabled={isStreaming}>
-            移除芝士蛋糕
-          </Button>
-        ) : null}
-        <Tag color={isStreaming ? 'processing' : 'success'}>
-          {isStreaming ? 'streaming' : 'done'}
-        </Tag>
-        <Progress
-          percent={progress}
-          size="small"
-          showInfo={false}
-          style={{ width: 240 }}
-        />
-        <span style={{ color: '#888', fontSize: 12 }}>
-          {progress}% ({CHUNK_SIZE} 字符/块，每 {CHUNK_INTERVAL}ms 一块)
-        </span>
-      </div>
-
-      {demoId === 'binding' ? (
-        <BindingCheck
-          streaming={isStreaming}
-          model={state.dataModelMap['binding-check']}
-          previewText={previewText}
-        />
-      ) : null}
-      {demoId === 'cart' ? (
-        <div
-          style={{
-            marginTop: 16,
-            padding: 12,
-            border: '1px solid #e5e7eb',
-            borderRadius: 8,
-            background: '#fafafa',
-            color: '#555',
-          }}
-        >
-          使用 react catalog：List 模板展开购物车行，Card 包一层商品信息。播放结束后点「移除芝士蛋糕」会更新
-          dataModel，列表与合计应同步变化。
+            {isStreaming
+              ? 'streaming…'
+              : chatOnly
+                ? 'chat-only'
+                : trees.some((t) => t.rootVnode)
+                  ? 'ready'
+                  : 'idle'}
+          </Tag>
         </div>
-      ) : null}
-      {demoId === 'local' ? (
-        <div
-          style={{
-            marginTop: 16,
-            padding: 12,
-            border: '1px solid #e5e7eb',
-            borderRadius: 8,
-            background: '#fafafa',
-            color: '#555',
-          }}
-        >
-          Button.action.type=localUpdate：点击预览区「更新文案」会在客户端 applyDataModelUpdate，文案应从「点击前」变为「点击后」，不上送
-          userAction。
+
+        <div className="preview-canvas">
+          {chatOnly ? (
+            <div className="preview-empty">
+              仅模型对话模式：右侧不渲染 A2UI，请在左侧直接聊天验证百炼连通性。
+            </div>
+          ) : trees.some((tree) => tree.rootVnode) ? (
+            <A2UIView trees={trees} />
+          ) : (
+            <div className="preview-empty">预览区：发送对话后在这里渲染 A2UI</div>
+          )}
         </div>
-      ) : null}
-      <div ref={previewRef} style={{ marginTop: 24 }} />
+      </main>
 
       <Modal
         title="A2UI Store"
@@ -441,39 +617,19 @@ export default function App() {
         footer={null}
         width={800}
       >
-        <pre
-          style={{
-            background: '#f5f5f5',
-            padding: 12,
-            borderRadius: 6,
-            maxHeight: '60vh',
-            overflow: 'auto',
-            fontSize: 13,
-          }}
-        >
+        <pre className="modal-pre">
           {JSON.stringify(state, serializeState, 2)}
         </pre>
       </Modal>
 
       <Modal
-        title="Agent 响应"
-        open={agentModalOpen}
-        onCancel={() => setAgentModalOpen(false)}
+        title="A2UI JSONL"
+        open={jsonModalOpen}
+        onCancel={() => setJsonModalOpen(false)}
         footer={null}
         width={800}
       >
-        <pre
-          style={{
-            background: '#f5f5f5',
-            padding: 12,
-            borderRadius: 6,
-            maxHeight: '60vh',
-            overflow: 'auto',
-            fontSize: 13,
-          }}
-        >
-          {agentResult}
-        </pre>
+        <pre className="modal-pre">{lastJsonl || '暂无'}</pre>
       </Modal>
 
       <Modal
@@ -505,115 +661,23 @@ export default function App() {
           />
         )}
       </Modal>
+
+      <style>{`
+        .modal-pre {
+          background: #f5f5f5;
+          padding: 12px;
+          border-radius: 6px;
+          max-height: 60vh;
+          overflow: auto;
+          font-size: 13px;
+        }
+      `}</style>
     </div>
   );
 }
 
-function readString(model: unknown, key: string): string | undefined {
-  if (!model || typeof model !== 'object' || Array.isArray(model)) return undefined;
-  const value = (model as Record<string, unknown>)[key];
-  return typeof value === 'string' ? value : undefined;
-}
-
-function readItemTitles(model: unknown): string[] {
-  if (!model || typeof model !== 'object' || Array.isArray(model)) return [];
-  const items = (model as Record<string, unknown>).items;
-  if (!items || typeof items !== 'object' || Array.isArray(items)) return [];
-  return Object.values(items).flatMap((item) => {
-    const title = readString(item, 'title');
-    return title ? [title] : [];
-  });
-}
-
-/** 把当前数据模型和预览文本对照，绑定成功时三项都通过 */
-function BindingCheck({
-  streaming,
-  model,
-  previewText,
-}: {
-  streaming: boolean;
-  model: unknown;
-  previewText: string;
-}) {
-  const profile = model && typeof model === 'object' && !Array.isArray(model)
-    ? (model as Record<string, unknown>).profile
-    : undefined;
-  const name = readString(profile, 'name');
-  const titles = readItemTitles(model);
-  const checks = [
-    {
-      label: '字面量仍是 Static literal',
-      pass: previewText.includes('Static literal'),
-    },
-    {
-      label: name ? `路径绑定显示 ${name}` : '路径绑定已写入模型',
-      pass:
-        name !== undefined &&
-        previewText.includes(name) &&
-        !previewText.includes('Guest') &&
-        (name === 'Bob' ? !previewText.includes('Alice') : !previewText.includes('Bob')),
-    },
-    {
-      label: titles.length > 0 ? `模板列表显示 ${titles.join('、')}` : '模板列表已展开',
-      pass:
-        titles.length > 0 &&
-        titles.every((title) => previewText.includes(title)) &&
-        (name === 'Bob'
-          ? !previewText.includes('Alpha') && !previewText.includes('Beta')
-          : !previewText.includes('Gamma') && !previewText.includes('Delta')),
-    },
-  ];
-
-  return (
-    <div
-      style={{
-        marginTop: 16,
-        padding: 12,
-        border: '1px solid #e5e7eb',
-        borderRadius: 8,
-        background: '#fafafa',
-      }}
-    >
-      <div style={{ marginBottom: 8, color: '#555' }}>
-        播放结束后应看到 Alice、Alpha、Beta。点击「推送 dataModelUpdate」后应变成 Bob、Gamma、Delta，Static literal 不变。
-      </div>
-      {streaming ? (
-        <Tag color="processing">播放中，结束后自动核对</Tag>
-      ) : (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {checks.map((check) => (
-            <Tag key={check.label} color={check.pass ? 'success' : 'error'}>
-              {check.pass ? '通过' : '未通过'} · {check.label}
-            </Tag>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** 预览区内容：直接渲染每个 surface 组装好的根 vnode */
-function TreePreview({ trees }: { trees: SurfaceTree[] }) {
-  return (
-    <>
-      {trees.map((tree) =>
-        tree.rootVnode ? (
-          <div key={tree.surfaceId} id={`surface-${tree.surfaceId}`}>
-            {tree.rootVnode as ReactNode}
-          </div>
-        ) : null,
-      )}
-    </>
-  );
-}
-
-/** 序列化时用占位符替代 ReactElement 与函数表，避免输出不可读内容 */
 function serializeState(key: string, value: unknown): unknown {
-  if (key === '_vnode') {
-    return value === null ? null : '[ReactElement]';
-  }
-  if (key === 'renderMap') {
-    return '[renderMap]';
-  }
+  if (key === '_vnode') return value === null ? null : '[ReactElement]';
+  if (key === 'renderMap') return '[renderMap]';
   return value;
 }

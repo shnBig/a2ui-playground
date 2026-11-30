@@ -11,6 +11,14 @@ export default defineConfig({
         target: 'http://localhost:3100',
         changeOrigin: true,
       },
+      '/chat': {
+        target: 'http://localhost:3100',
+        changeOrigin: true,
+      },
+      '/health': {
+        target: 'http://localhost:3100',
+        changeOrigin: true,
+      },
     },
   },
 });
