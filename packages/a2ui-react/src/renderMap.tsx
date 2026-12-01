@@ -12,8 +12,11 @@ import {
   Divider,
   Icon,
   Image,
+  Modal,
   MultipleChoice,
+  Row,
   Slider,
+  Tabs,
   Text,
   TextField,
   Video,
@@ -25,6 +28,7 @@ import type {
   A2uiStringValue,
   A2uiTextValue,
   MultipleChoiceOption,
+  TabsItem,
 } from './components/index.js';
 import type { A2uiAction } from './actions/dispatchAction.js';
 
@@ -72,8 +76,7 @@ function asOptions(value: unknown): MultipleChoiceOption[] {
  * 第二个参数是渲染上下文（componentId / surfaceId），
  * 每个渲染器都会把 componentId 透传到组件根元素上，便于在页面中定位组件。
  *
- * 暂不包含：Row / Tabs / Modal。
- * Column / Card / List / Button 为容器：子节点由 treeBuild 组装，渲染时通过 attachChildren 注入。
+ * Column / Row / Card / List / Button / Tabs / Modal 为容器：子节点由 treeBuild 组装后 attachChildren 注入。
  * Button.action.type=localUpdate 时在客户端 applyDataModelUpdate。
  */
 export const renderMap: RenderMap<ReactElement> = {
@@ -82,6 +85,29 @@ export const renderMap: RenderMap<ReactElement> = {
       componentId={context.componentId}
       distribution={asString(props.distribution)}
       alignment={asString(props.alignment)}
+    />
+  ),
+
+  Row: (props, context) => (
+    <Row
+      componentId={context.componentId}
+      distribution={asString(props.distribution)}
+      alignment={asString(props.alignment)}
+    />
+  ),
+
+  Tabs: (props, context) => (
+    <Tabs
+      componentId={context.componentId}
+      tabItems={Array.isArray(props.tabItems) ? (props.tabItems as TabsItem[]) : []}
+    />
+  ),
+
+  Modal: (props, context) => (
+    <Modal
+      componentId={context.componentId}
+      entryPointChild={asString(props.entryPointChild)}
+      contentChild={asString(props.contentChild)}
     />
   ),
 
@@ -153,6 +179,7 @@ export const renderMap: RenderMap<ReactElement> = {
   TextField: (props, context) => (
     <TextField
       componentId={context.componentId}
+      surfaceId={context.surfaceId}
       label={asStringValue(props.label)}
       text={asStringValue(props.text)}
       textFieldType={asString(props.textFieldType)}

@@ -20,6 +20,15 @@ export type { DividerProps } from './Divider.js';
 export { Column } from './Column.js';
 export type { ColumnProps } from './Column.js';
 
+export { Row } from './Row.js';
+export type { RowProps } from './Row.js';
+
+export { Tabs } from './Tabs.js';
+export type { TabsProps, TabsItem, TabsTitleValue } from './Tabs.js';
+
+export { Modal } from './Modal.js';
+export type { ModalProps } from './Modal.js';
+
 export { Card } from './Card.js';
 export type { CardProps } from './Card.js';
 

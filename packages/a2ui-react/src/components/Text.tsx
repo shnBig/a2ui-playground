@@ -32,12 +32,15 @@ export function Text({ text, usageHint, componentId }: TextProps) {
   const content = text?.literalString ?? '';
   const Tag: ElementType = (usageHint && TAG_BY_HINT[usageHint]) || 'p';
 
-  if (usageHint === 'caption') {
-    return (
-      <Tag id={componentId} style={{ fontSize: 12, color: '#888' }}>
-        {content}
-      </Tag>
-    );
-  }
-  return <Tag id={componentId}>{content}</Tag>;
+  const shared = {
+    id: componentId,
+    style: {
+      margin: 0,
+      maxWidth: '100%',
+      overflowWrap: 'anywhere' as const,
+      ...(usageHint === 'caption' ? { fontSize: 12, color: '#888' } : null),
+    },
+  };
+
+  return <Tag {...shared}>{content}</Tag>;
 }

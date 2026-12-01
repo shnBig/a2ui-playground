@@ -12,6 +12,7 @@ import {
   List,
   Modal,
   Select,
+  Spin,
   Switch,
   Tag,
   message,
@@ -24,6 +25,7 @@ import bindingDemoJsonl from '@a2ui/core/mock/binding-demo.jsonl?raw';
 import bindingCheckJsonl from '@a2ui/core/mock/binding-check.jsonl?raw';
 import shoppingCartJsonl from '@a2ui/core/mock/shopping-cart.jsonl?raw';
 import localUpdateJsonl from '@a2ui/core/mock/local-update.jsonl?raw';
+import layoutExtrasJsonl from '@a2ui/core/mock/layout-extras.jsonl?raw';
 import { A2UIView, useA2UI } from '@a2ui/react';
 import './App.css';
 
@@ -32,27 +34,46 @@ const CHUNK_SIZE = 24;
 const CHUNK_INTERVAL = 40;
 const AGENT_URL = '/agent';
 const CHAT_URL = '/chat';
+const REACT_CATALOG_ID =
+  'https://a2ui.org/specification/v0_8/catalogs/react/react_catalog.json';
 
 const SCENARIOS = {
   local: { label: '本地更新', mode: 'local' as const, jsonl: localUpdateJsonl },
+  layout: {
+    label: 'Row / Tabs / Modal',
+    mode: 'local' as const,
+    jsonl: layoutExtrasJsonl,
+  },
   cart: { label: '购物车', mode: 'local' as const, jsonl: shoppingCartJsonl },
   binding: { label: '数据绑定', mode: 'local' as const, jsonl: bindingCheckJsonl },
   full: { label: '完整流', mode: 'local' as const, jsonl: FULL_JSONL },
-  agent: { label: '服务端 Agent (SSE)', mode: 'agent' as const, jsonl: '' },
+  agent: {
+    label: 'A2UI Agent · 自然语言/图片',
+    mode: 'agent' as const,
+    jsonl: '',
+  },
 } as const;
 
 type ScenarioId = keyof typeof SCENARIOS;
 
 type ChatRole = 'user' | 'agent';
 
-type ChatStreamStatus = 'connecting' | 'generating' | 'done' | 'error';
+type ChatStreamStatus =
+  | 'connecting'
+  | 'generating'
+  | 'model_returning'
+  | 'rendering'
+  | 'done'
+  | 'error';
 
 type ChatMessage = {
   id: string;
   role: ChatRole;
   content: string;
+  imageUrl?: string;
   status?: ChatStreamStatus;
   streaming?: boolean;
+  a2uiCount?: number;
 };
 
 type ChatSseEvent =
@@ -64,6 +85,8 @@ type ChatSseEvent =
 const CHAT_STATUS_LABEL: Record<ChatStreamStatus, string> = {
   connecting: '连接模型中…',
   generating: '生成中…',
+  model_returning: '模型返回中…',
+  rendering: '协议渲染中…',
   done: '完成',
   error: '失败',
 };
@@ -74,12 +97,27 @@ type AguiEvent = {
   value?: unknown;
 };
 
-function buildAgentBody(userText: string) {
+function buildAgentBody(userText: string, opts?: { imageUrl?: string }) {
   return {
     threadId: `thread-${Date.now()}`,
     runId: `run-${Date.now()}`,
-    messages: [{ id: `msg-${Date.now()}`, role: 'user', content: userText }],
+    messages: [
+      {
+        id: `msg-${Date.now()}`,
+        role: 'user',
+        content: userText,
+        ...(opts?.imageUrl ? { images: [opts.imageUrl] } : {}),
+      },
+    ],
+    a2uiClientCapabilities: {
+      supportedCatalogIds: [REACT_CATALOG_ID],
+    },
   };
+}
+
+function scenarioModeLabel(item: (typeof SCENARIOS)[ScenarioId]): string {
+  if (item.mode === 'local') return `本地模拟流 · ${item.label}`;
+  return item.label;
 }
 
 function a2uiJsonlFromEvents(events: AguiEvent[]): string {
@@ -109,7 +147,7 @@ function summarizeLocalRun(scenarioId: ScenarioId, jsonl: string) {
 
 function summarizeAgentRun(events: AguiEvent[], jsonl: string) {
   return {
-    mock: 'agent-server',
+    agent: 'a2ui',
     a2uiMessageCount: countA2uiMessages(jsonl),
     protocolChunkCount: events.length,
     jsonlBytes: new TextEncoder().encode(jsonl).length,
@@ -117,11 +155,24 @@ function summarizeAgentRun(events: AguiEvent[], jsonl: string) {
   };
 }
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('无法读取图片'));
+    };
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function App() {
   const { state, trees, createStream } = useA2UI();
   const [scenarioId, setScenarioId] = useState<ScenarioId>('local');
   const [chatOnly, setChatOnly] = useState(false);
   const [input, setInput] = useState('');
+  const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [lastJsonl, setLastJsonl] = useState('');
@@ -133,6 +184,13 @@ export default function App() {
   const streamRef = useRef<JsonlStreamParser | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeScenario = SCENARIOS[scenarioId];
+  const isAgentScenario = !chatOnly && activeScenario.mode === 'agent';
+  const latestAgentStatus = [...messages]
+    .reverse()
+    .find((msg) => msg.role === 'agent' && msg.status)?.status;
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -146,11 +204,17 @@ export default function App() {
     [],
   );
 
-  const appendMessage = useCallback((role: ChatRole, content: string) => {
-    const id = `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    setMessages((prev) => [...prev, { id, role, content }]);
-    return id;
-  }, []);
+  const appendMessage = useCallback(
+    (role: ChatRole, content: string, extras?: { imageUrl?: string }) => {
+      const id = `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      setMessages((prev) => [
+        ...prev,
+        { id, role, content, imageUrl: extras?.imageUrl },
+      ]);
+      return id;
+    },
+    [],
+  );
 
   const patchMessage = useCallback(
     (id: string, patch: Partial<ChatMessage> | ((prev: ChatMessage) => ChatMessage)) => {
@@ -340,71 +404,161 @@ export default function App() {
   );
 
   const runAgentSse = useCallback(
-    async (userText: string) => {
+    async (
+      userText: string,
+      opts?: { imageUrl?: string; statusMessageId?: string },
+    ) => {
+      const statusId = opts?.statusMessageId;
+      const setStatus = (
+        status: ChatStreamStatus,
+        patch?: Partial<ChatMessage>,
+      ) => {
+        if (!statusId) return;
+        patchMessage(statusId, {
+          status,
+          streaming: status !== 'done' && status !== 'error',
+          ...patch,
+        });
+      };
+
       abortRef.current?.abort();
       const ac = new AbortController();
       abortRef.current = ac;
       setIsStreaming(true);
-
-      const res = await fetch(AGENT_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'text/event-stream',
-        },
-        body: JSON.stringify(buildAgentBody(userText)),
-        signal: ac.signal,
+      setStatus('model_returning', {
+        content: '等待模型返回 A2UI 协议…',
+        a2uiCount: 0,
       });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`HTTP ${res.status}: ${text}`);
-      }
 
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error('response body is empty');
+      try {
+        const res = await fetch(AGENT_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+          },
+          body: JSON.stringify(buildAgentBody(userText, opts)),
+          signal: ac.signal,
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`HTTP ${res.status}: ${text}`);
+        }
 
-      const decoder = new TextDecoder();
-      let buffer = '';
-      const events: AguiEvent[] = [];
-      const stream = createStream({ reset: true });
-      streamRef.current = stream;
+        const reader = res.body?.getReader();
+        if (!reader) throw new Error('response body is empty');
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const chunks = buffer.split('\n\n');
-        buffer = chunks.pop() ?? '';
-        for (const chunk of chunks) {
-          const dataLine = chunk
-            .split('\n')
-            .map((line) => line.trim())
-            .find((line) => line.startsWith('data:'));
-          if (!dataLine) continue;
-          const payload = dataLine.slice('data:'.length).trim();
-          if (!payload) continue;
-          const event = JSON.parse(payload) as AguiEvent;
-          events.push(event);
-          if (event.type === 'CUSTOM' && event.name === 'a2ui' && event.value) {
-            stream.push(`${JSON.stringify(event.value)}\n`);
+        const decoder = new TextDecoder();
+        let buffer = '';
+        const events: AguiEvent[] = [];
+        const stream = createStream({ reset: true });
+        streamRef.current = stream;
+        let a2uiCount = 0;
+        let phase: ChatStreamStatus = 'model_returning';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split('\n\n');
+          buffer = chunks.pop() ?? '';
+          for (const chunk of chunks) {
+            const dataLine = chunk
+              .split('\n')
+              .map((line) => line.trim())
+              .find((line) => line.startsWith('data:'));
+            if (!dataLine) continue;
+            const payload = dataLine.slice('data:'.length).trim();
+            if (!payload) continue;
+            const event = JSON.parse(payload) as AguiEvent;
+            events.push(event);
+
+            if (event.type === 'RUN_ERROR') {
+              const errMsg =
+                typeof (event as { message?: unknown }).message === 'string'
+                  ? (event as { message: string }).message
+                  : 'Agent RUN_ERROR';
+              throw new Error(errMsg);
+            }
+
+            if (event.type === 'CUSTOM' && event.name === 'a2ui' && event.value) {
+              if (phase !== 'rendering') {
+                phase = 'rendering';
+              }
+              a2uiCount += 1;
+              stream.push(`${JSON.stringify(event.value)}\n`);
+              setStatus('rendering', {
+                content: `协议渲染中… 已接收 ${a2uiCount} 条 A2UI 消息`,
+                a2uiCount,
+              });
+            } else if (event.type === 'RUN_STARTED' || phase === 'model_returning') {
+              setStatus('model_returning', {
+                content: '模型返回中…',
+              });
+            }
           }
         }
+
+        setStatus('rendering', {
+          content: '协议渲染中… 正在完成解析',
+          a2uiCount,
+        });
+        stream.flush();
+        const jsonl = a2uiJsonlFromEvents(events);
+        setLastJsonl(jsonl);
+        const summary = summarizeAgentRun(events, jsonl);
+        setStatus('done', {
+          content: `完成：已渲染 ${summary.a2uiMessageCount} 条 A2UI 消息`,
+          a2uiCount: summary.a2uiMessageCount,
+          streaming: false,
+        });
+        return { events, jsonl, summary };
+      } catch (err) {
+        if (statusId) {
+          const errText = err instanceof Error ? err.message : String(err);
+          setStatus('error', {
+            content: errText,
+            streaming: false,
+          });
+        }
+        throw err;
+      } finally {
+        setIsStreaming(false);
       }
-      stream.flush();
-      const jsonl = a2uiJsonlFromEvents(events);
-      setLastJsonl(jsonl);
-      setIsStreaming(false);
-      return { events, jsonl };
     },
-    [createStream],
+    [createStream, patchMessage],
+  );
+
+  const handlePickImage = useCallback(
+    async (file: File | undefined) => {
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        message.error('请选择图片文件');
+        return;
+      }
+      if (file.size > 4 * 1024 * 1024) {
+        message.error('图片请小于 4MB');
+        return;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        setPendingImage(dataUrl);
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
   );
 
   const handleSend = useCallback(async () => {
     const text = input.trim();
-    if (!text || isStreaming) return;
+    const imageUrl = pendingImage ?? undefined;
+    if (isStreaming) return;
+    if (!text && !(isAgentScenario && imageUrl)) return;
 
     setInput('');
-    appendMessage('user', text);
+    setPendingImage(null);
+    appendMessage('user', text || '[参考图片]', { imageUrl });
 
     try {
       if (chatOnly) {
@@ -427,16 +581,18 @@ export default function App() {
         return;
       }
 
-      const { events, jsonl } = await runAgentSse(text);
-      appendMessage(
-        'agent',
-        `Agent 完成: ${JSON.stringify(summarizeAgentRun(events, jsonl))}`,
-      );
+      const statusMessageId = appendMessage('agent', '模型返回中…');
+      patchMessage(statusMessageId, {
+        status: 'model_returning',
+        streaming: true,
+        a2uiCount: 0,
+      });
+      await runAgentSse(text, { imageUrl, statusMessageId });
     } catch (err) {
       setIsStreaming(false);
       if (err instanceof DOMException && err.name === 'AbortError') return;
       const errText = err instanceof Error ? err.message : String(err);
-      if (!chatOnly) {
+      if (!chatOnly && !isAgentScenario) {
         appendMessage('agent', `Agent 失败: ${errText}`);
       }
       message.error(errText);
@@ -445,8 +601,10 @@ export default function App() {
     appendMessage,
     chatOnly,
     input,
+    isAgentScenario,
     isStreaming,
     patchMessage,
+    pendingImage,
     runAgentSse,
     runModelChat,
     scenarioId,
@@ -466,8 +624,8 @@ export default function App() {
         <div className="chat-header">
           <h1>Agent 对话</h1>
           <p>
-            左侧模拟与 Agent 对话；右侧预览由 A2UI JSONL / AG-UI SSE 流式生成。
-            开启「仅模型对话」后只走 <code>/chat</code>，不渲染 A2UI。
+            选 A2UI Agent 后，<code>/agent</code> 会套用 A2UI 提示词生成协议并在右侧渲染。
+            「仅模型对话」走 <code>/chat</code>，不产出 A2UI。
           </p>
           <div
             style={{
@@ -490,10 +648,13 @@ export default function App() {
             style={{ width: '100%' }}
             value={scenarioId}
             disabled={chatOnly}
-            onChange={(value) => setScenarioId(value)}
+            onChange={(value) => {
+              setScenarioId(value);
+              if (value !== 'agent') setPendingImage(null);
+            }}
             options={Object.entries(SCENARIOS).map(([value, item]) => ({
               value,
-              label: `${item.mode === 'local' ? '本地模拟流 · ' : ''}${item.label}`,
+              label: scenarioModeLabel(item),
             }))}
           />
         </div>
@@ -512,10 +673,20 @@ export default function App() {
                     msg.status === 'error' ? ' error' : ''
                   }`}
                 >
-                  {msg.role === 'agent' && msg.status && msg.status !== 'done' ? (
+                  {msg.role === 'agent' && msg.status ? (
                     <div className={`bubble-status ${msg.status}`}>
                       {CHAT_STATUS_LABEL[msg.status]}
+                      {msg.status === 'rendering' && msg.a2uiCount
+                        ? ` · ${msg.a2uiCount}`
+                        : null}
                     </div>
+                  ) : null}
+                  {msg.imageUrl ? (
+                    <img
+                      className="bubble-image"
+                      src={msg.imageUrl}
+                      alt="参考图"
+                    />
                   ) : null}
                   {msg.content ? (
                     <span>
@@ -533,19 +704,51 @@ export default function App() {
         </div>
 
         <div className="chat-composer">
+          {isAgentScenario && pendingImage ? (
+            <div className="composer-image-preview">
+              <img src={pendingImage} alt="待发送参考图" />
+              <Button size="small" onClick={() => setPendingImage(null)}>
+                移除图片
+              </Button>
+            </div>
+          ) : null}
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={onComposerKeyDown}
-            placeholder="输入消息…（Enter 发送，Shift+Enter 换行）"
+            placeholder={
+              isAgentScenario
+                ? '描述想生成的界面…可附图（Enter 发送）'
+                : '输入消息…（Enter 发送，Shift+Enter 换行）'
+            }
             disabled={isStreaming}
           />
           <div className="composer-actions">
+            {isAgentScenario ? (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(event) => {
+                    void handlePickImage(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+                <Button
+                  disabled={isStreaming}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  上传图片
+                </Button>
+              </>
+            ) : null}
             <Button
               type="primary"
               loading={isStreaming}
               onClick={() => void handleSend()}
-              disabled={!input.trim()}
+              disabled={!input.trim() && !(isAgentScenario && pendingImage)}
             >
               发送
             </Button>
@@ -563,6 +766,7 @@ export default function App() {
               <Button type="primary" onClick={() => setStoreModalOpen(true)}>
                 查看 store
               </Button>
+              <Button onClick={() => copyStore(state)}>复制 store</Button>
               <Badge count={state.errors.length} size="small">
                 <Button
                   danger={state.errors.length > 0}
@@ -578,22 +782,36 @@ export default function App() {
           ) : null}
           <Tag
             color={
-              isStreaming
-                ? 'processing'
-                : chatOnly
-                  ? 'blue'
-                  : trees.some((t) => t.rootVnode)
-                    ? 'success'
-                    : 'default'
+              latestAgentStatus === 'error'
+                ? 'error'
+                : latestAgentStatus === 'done'
+                  ? 'success'
+                  : isStreaming ||
+                      latestAgentStatus === 'model_returning' ||
+                      latestAgentStatus === 'rendering'
+                    ? 'processing'
+                    : chatOnly
+                      ? 'blue'
+                      : trees.some((t) => t.rootVnode)
+                        ? 'success'
+                        : 'default'
             }
           >
-            {isStreaming
-              ? 'streaming…'
-              : chatOnly
-                ? 'chat-only'
-                : trees.some((t) => t.rootVnode)
-                  ? 'ready'
-                  : 'idle'}
+            {latestAgentStatus === 'model_returning'
+              ? '模型返回中…'
+              : latestAgentStatus === 'rendering'
+                ? '协议渲染中…'
+                : latestAgentStatus === 'done'
+                  ? '完成'
+                  : latestAgentStatus === 'error'
+                    ? '失败'
+                    : isStreaming
+                      ? 'streaming…'
+                      : chatOnly
+                        ? 'chat-only'
+                        : trees.some((t) => t.rootVnode)
+                          ? 'ready'
+                          : 'idle'}
           </Tag>
         </div>
 
@@ -602,10 +820,26 @@ export default function App() {
             <div className="preview-empty">
               仅模型对话模式：右侧不渲染 A2UI，请在左侧直接聊天验证百炼连通性。
             </div>
-          ) : trees.some((tree) => tree.rootVnode) ? (
-            <A2UIView trees={trees} />
           ) : (
-            <div className="preview-empty">预览区：发送对话后在这里渲染 A2UI</div>
+            <>
+              {trees.some((tree) => tree.rootVnode) ? (
+                <A2UIView trees={trees} />
+              ) : (
+                <div className="preview-empty">预览区：发送对话后在这里渲染 A2UI</div>
+              )}
+              {isAgentScenario &&
+              (latestAgentStatus === 'model_returning' ||
+                latestAgentStatus === 'rendering') ? (
+                <div className="preview-loading" role="status">
+                  <Spin size="large" />
+                  <span>
+                    {latestAgentStatus === 'model_returning'
+                      ? '模型返回中…'
+                      : '协议渲染中…'}
+                  </span>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </main>
@@ -674,6 +908,48 @@ export default function App() {
       `}</style>
     </div>
   );
+}
+
+function copyStore(state: unknown) {
+  let text = '';
+  try {
+    text = JSON.stringify(state, serializeState, 2);
+  } catch {
+    message.error('复制失败');
+    return;
+  }
+  if (copyText(text)) {
+    message.success('已复制 store');
+    return;
+  }
+  const writeText = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+  if (!writeText) {
+    message.error('复制失败');
+    return;
+  }
+  void writeText(text).then(
+    () => message.success('已复制 store'),
+    () => message.error('复制失败'),
+  );
+}
+
+function copyText(text: string) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.style.position = 'fixed';
+  area.style.top = '0';
+  area.style.left = '-9999px';
+  document.body.appendChild(area);
+  area.focus();
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(area);
+  return ok;
 }
 
 function serializeState(key: string, value: unknown): unknown {

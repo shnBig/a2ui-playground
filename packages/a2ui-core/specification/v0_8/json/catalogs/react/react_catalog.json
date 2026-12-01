@@ -1,6 +1,6 @@
 {
   "catalogId": "https://a2ui.org/specification/v0_8/catalogs/react/react_catalog.json",
-  "description": "A2UI v0.8 catalog subset supported by @a2ui/react renderMap. Excludes Row, Tabs, and Modal. Button.action extends the standard catalog with type localUpdate for client-side dataModelUpdate.",
+  "description": "A2UI v0.8 catalog subset supported by @a2ui/react renderMap, including Row, Tabs, and Modal. Button.action extends the standard catalog with type localUpdate for client-side dataModelUpdate.",
   "components": {
     "Text": {
       "type": "object",
@@ -283,6 +283,123 @@
       },
       "required": [
         "children"
+      ]
+    },
+    "Row": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "type": "object",
+          "description": "Defines the children. Use 'explicitList' for a fixed set of children, or 'template' to generate children from a data list.",
+          "additionalProperties": false,
+          "properties": {
+            "explicitList": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "template": {
+              "type": "object",
+              "description": "A template for generating a dynamic list of children from a data model list.",
+              "additionalProperties": false,
+              "properties": {
+                "componentId": {
+                  "type": "string"
+                },
+                "dataBinding": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "componentId",
+                "dataBinding"
+              ]
+            }
+          }
+        },
+        "distribution": {
+          "type": "string",
+          "description": "Arrangement along the main axis (horizontally). Corresponds to CSS justify-content.",
+          "enum": [
+            "center",
+            "end",
+            "spaceAround",
+            "spaceBetween",
+            "spaceEvenly",
+            "start"
+          ]
+        },
+        "alignment": {
+          "type": "string",
+          "description": "Alignment along the cross axis (vertically). Corresponds to CSS align-items.",
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "stretch"
+          ]
+        }
+      },
+      "required": [
+        "children"
+      ]
+    },
+    "Tabs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tabItems": {
+          "type": "array",
+          "description": "Tabs: each item has a title and a child component id.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "literalString": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                }
+              },
+              "child": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "child"
+            ]
+          }
+        }
+      },
+      "required": [
+        "tabItems"
+      ]
+    },
+    "Modal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entryPointChild": {
+          "type": "string",
+          "description": "Component id that opens the modal when interacted with."
+        },
+        "contentChild": {
+          "type": "string",
+          "description": "Component id shown inside the modal."
+        }
+      },
+      "required": [
+        "entryPointChild",
+        "contentChild"
       ]
     },
     "List": {

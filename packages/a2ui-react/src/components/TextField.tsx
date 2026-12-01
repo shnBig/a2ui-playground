@@ -1,3 +1,4 @@
+import { getStore } from '@a2ui/core';
 import type { A2uiStringValue } from './types.js';
 
 export interface TextFieldProps {
@@ -8,6 +9,7 @@ export interface TextFieldProps {
   validationRegexp?: string;
   /** 组件在协议中的 id，渲染到根元素上便于定位 */
   componentId?: string;
+  surfaceId?: string;
 }
 
 const INPUT_TYPE_BY_FIELD: Record<string, string> = {
@@ -17,36 +19,57 @@ const INPUT_TYPE_BY_FIELD: Record<string, string> = {
   shortText: 'text',
 };
 
-/** A2UI TextField 组件：longText 渲染 textarea，其余映射为对应 input type */
+/** A2UI TextField：绑定了 path 时，输入写回数据模型 */
 export function TextField({
   label,
   text,
   textFieldType,
   validationRegexp,
   componentId,
+  surfaceId,
 }: TextFieldProps) {
   const labelText = label?.literalString ?? '';
-  const defaultValue = text?.literalString ?? '';
+  const value = text?.literalString ?? '';
+  const boundPath = text?.path;
+
+  const onChange = (next: string) => {
+    if (!surfaceId || !boundPath) return;
+    getStore().getState().setDataValue(surfaceId, boundPath, next);
+  };
+
+  const controlStyle = {
+    boxSizing: 'border-box' as const,
+    width: '100%',
+    minHeight: 36,
+    padding: '6px 10px',
+    border: '1px solid #d9d9d9',
+    borderRadius: 8,
+    font: 'inherit',
+  };
 
   return (
     <label
       id={componentId}
-      style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 320 }}
+      className="a2ui-field"
+      style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}
     >
-      <span style={{ fontSize: 13, color: '#555' }}>{labelText}</span>
+      {labelText ? <span style={{ fontSize: 13, color: '#555', lineHeight: '18px' }}>{labelText}</span> : null}
       {textFieldType === 'longText' ? (
         <textarea
           rows={3}
-          defaultValue={defaultValue}
-          style={{ padding: 6, border: '1px solid #d9d9d9', borderRadius: 4 }}
+          value={boundPath ? value : undefined}
+          defaultValue={boundPath ? undefined : value}
+          onChange={boundPath ? (event) => onChange(event.target.value) : undefined}
+          style={controlStyle}
         />
       ) : (
         <input
           type={INPUT_TYPE_BY_FIELD[textFieldType ?? 'shortText'] ?? 'text'}
-          defaultValue={defaultValue}
-          // 浏览器原生 pattern 校验，协议未给正则时不设置
+          value={boundPath ? value : undefined}
+          defaultValue={boundPath ? undefined : value}
+          onChange={boundPath ? (event) => onChange(event.target.value) : undefined}
           pattern={validationRegexp}
-          style={{ padding: 6, border: '1px solid #d9d9d9', borderRadius: 4 }}
+          style={controlStyle}
         />
       )}
     </label>

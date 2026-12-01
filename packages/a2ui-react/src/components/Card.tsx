@@ -15,6 +15,7 @@ export function Card({ children, componentId }: CardProps) {
   return (
     <div
       id={componentId}
+      className="a2ui-card"
       style={{
         border: '1px solid #e5e7eb',
         borderRadius: 12,

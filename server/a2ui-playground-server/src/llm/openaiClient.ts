@@ -26,6 +26,22 @@ export function getChatModel(): string {
   return process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini';
 }
 
+/**
+ * A2UI PromptAgent 用模型。
+ * - 纯文本：OPENAI_MODEL
+ * - 带图：优先 OPENAI_VISION_MODEL，否则回退 OPENAI_MODEL（需模型本身支持多模态）
+ */
+export function getAgentModel(opts: { vision?: boolean } = {}): string {
+  if (opts.vision) {
+    return (
+      process.env.OPENAI_VISION_MODEL?.trim() ||
+      process.env.OPENAI_MODEL?.trim() ||
+      'qwen-vl-max'
+    );
+  }
+  return getChatModel();
+}
+
 /** 一次性非流式对话，仅用于验证模型连通性 */
 export async function chatOnce(messages: ChatMessage[]): Promise<{
   reply: string;

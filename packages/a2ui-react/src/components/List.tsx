@@ -25,10 +25,14 @@ export function List({ direction, alignment, children, componentId }: ListProps)
   return (
     <div
       id={componentId}
+      className="a2ui-list"
       style={{
         display: 'flex',
         flexDirection: direction === 'horizontal' ? 'row' : 'column',
+        flexWrap: direction === 'horizontal' ? 'wrap' : undefined,
         gap: 8,
+        width: '100%',
+        minWidth: 0,
         alignItems: alignment ? ALIGN_BY_ALIGNMENT[alignment] : undefined,
       }}
     >

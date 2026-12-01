@@ -59,6 +59,24 @@ function decodeEntryValue(entry: DataEntry): DataValue | undefined {
 }
 
 /**
+ * 把 contents 合并进模型，不删除未出现的键。
+ * path 省略或为 `/` 时合并到根；否则把解码后的对象合并进该路径上的对象。
+ * 供按钮 localUpdate 做局部更新，避免省略 path 时按协议“整棵替换”把兄弟字段清掉。
+ */
+export function mergeContents(
+  model: DataModel,
+  path: string | undefined,
+  contents: DataEntry[],
+): DataModel {
+  const decoded = decodeContents(contents);
+  const segments = splitPath(path);
+  if (segments.length === 0) return { ...model, ...decoded };
+  const current = lookupPath(model, path ?? '', undefined);
+  const base = isDataModel(current) ? current : {};
+  return setAtPath(model, segments, { ...base, ...decoded });
+}
+
+/**
  * 把 contents 应用到模型。
  * path 省略或为 `/` 时整棵替换；否则替换该路径上的子树，并补齐中间对象。
  */

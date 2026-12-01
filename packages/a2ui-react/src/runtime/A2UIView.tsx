@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode, Ref } from 'react';
 import type { SurfaceTree } from '@a2ui/core';
 import { ensureA2uiInit } from './ensureInit.js';
+import '../a2ui.css';
 
 export interface A2UIViewProps {
   trees: SurfaceTree[];
@@ -20,7 +21,7 @@ export function A2UIView({ trees, className, style, containerRef }: A2UIViewProp
     <div ref={containerRef} className={className} style={style}>
       {trees.map((tree) =>
         tree.rootVnode ? (
-          <div key={tree.surfaceId} id={`surface-${tree.surfaceId}`}>
+          <div key={tree.surfaceId} id={`surface-${tree.surfaceId}`} className="a2ui-surface">
             {tree.rootVnode as ReactNode}
           </div>
         ) : null,

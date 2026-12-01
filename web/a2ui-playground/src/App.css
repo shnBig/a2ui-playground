@@ -105,12 +105,18 @@ body,
   letter-spacing: 0.02em;
 }
 
-.bubble-status.connecting {
+.bubble-status.connecting,
+.bubble-status.model_returning {
   color: #2563eb;
 }
 
-.bubble-status.generating {
+.bubble-status.generating,
+.bubble-status.rendering {
   color: #0f766e;
+}
+
+.bubble-status.done {
+  color: #15803d;
 }
 
 .bubble-status.error {
@@ -165,7 +171,30 @@ body,
 .composer-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
   margin-top: 8px;
+}
+
+.composer-image-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.composer-image-preview img,
+.bubble-image {
+  max-width: 160px;
+  max-height: 120px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid #e5e7eb;
+  display: block;
+}
+
+.bubble-image {
+  margin-bottom: 8px;
 }
 
 .preview-pane {
@@ -191,6 +220,7 @@ body,
 }
 
 .preview-canvas {
+  position: relative;
   flex: 1;
   min-height: 0;
   background: #fff;
@@ -198,6 +228,20 @@ body,
   border-radius: 12px;
   padding: 20px;
   overflow: auto;
+}
+
+.preview-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #4b5563;
+  font-size: 14px;
 }
 
 .preview-empty {

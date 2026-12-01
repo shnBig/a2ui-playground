@@ -4,6 +4,7 @@ import {
   applyContents,
   applyImplicitValues,
   resolveBoundProps,
+  setValueAtPath,
 } from './dataModel.js';
 import type { DataModel } from './dataModel.js';
 import {
@@ -174,6 +175,43 @@ const createA2uiStoreState = (
       const dataModelMap = {
         ...state.dataModelMap,
         [surfaceId]: applyContents(state.dataModelMap[surfaceId] ?? {}, path, contents),
+      };
+      return {
+        dataModelMap,
+        ...rerenderSurfaceNodes(
+          state.hydrateNodeMap,
+          state.surfaceMap,
+          state.renderMap,
+          dataModelMap,
+          surfaceId,
+          null,
+        ),
+      };
+    });
+  },
+
+  setSurfaceDataModel: (surfaceId, model) => {
+    set((state) => {
+      const dataModelMap = { ...state.dataModelMap, [surfaceId]: model };
+      return {
+        dataModelMap,
+        ...rerenderSurfaceNodes(
+          state.hydrateNodeMap,
+          state.surfaceMap,
+          state.renderMap,
+          dataModelMap,
+          surfaceId,
+          null,
+        ),
+      };
+    });
+  },
+
+  setDataValue: (surfaceId, path, value) => {
+    set((state) => {
+      const dataModelMap = {
+        ...state.dataModelMap,
+        [surfaceId]: setValueAtPath(state.dataModelMap[surfaceId] ?? {}, path, value),
       };
       return {
         dataModelMap,

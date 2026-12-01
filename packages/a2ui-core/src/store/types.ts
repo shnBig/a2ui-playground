@@ -119,6 +119,10 @@ export interface A2uiStoreState<TNode = unknown> {
     path: string | undefined,
     contents: DataEntry[],
   ): void;
+  /** 直接替换某个 surface 的数据模型并重渲染（用于本地合并后的结果） */
+  setSurfaceDataModel(surfaceId: SurfaceId, model: DataModel): void;
+  /** 把单个值写到 path 并重渲染。TextField 等控件回写用 */
+  setDataValue(surfaceId: SurfaceId, path: string, value: DataValue): void;
   /** path + literal 的隐式初始化。不重渲染，由调用方在写入后渲染 */
   applyImplicitInits(surfaceId: SurfaceId, writes: ImplicitWrite[]): void;
   /** 用当前数据模型重渲染指定节点，不再次执行隐式初始化 */

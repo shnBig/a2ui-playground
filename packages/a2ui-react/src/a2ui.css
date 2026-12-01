@@ -1,0 +1,42 @@
+.a2ui-surface {
+  width: 100%;
+  min-width: 0;
+}
+
+.a2ui-surface :where(h1, h2, h3, h4, h5, h6, p) {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.a2ui-column,
+.a2ui-row,
+.a2ui-list,
+.a2ui-card {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.a2ui-column,
+.a2ui-row,
+.a2ui-list {
+  width: 100%;
+}
+
+.a2ui-row > *,
+.a2ui-column > *,
+.a2ui-list > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 带标签的输入框和旁边的按钮底对齐，避免按钮相对标签垂直居中 */
+.a2ui-row:has(.a2ui-field) {
+  align-items: flex-end !important;
+}
+
+.a2ui-surface img,
+.a2ui-surface video {
+  max-width: 100%;
+}

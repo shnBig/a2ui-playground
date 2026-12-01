@@ -34,10 +34,13 @@ export function Button({
       }}
       style={{
         display: 'inline-flex',
+        flexShrink: 0,
         alignItems: 'center',
         justifyContent: 'center',
+        boxSizing: 'border-box',
+        minHeight: 36,
         gap: 4,
-        padding: primary ? '8px 16px' : '6px 12px',
+        padding: primary ? '0 16px' : '0 12px',
         borderRadius: 8,
         border: primary ? 'none' : '1px solid #d1d5db',
         background: primary ? '#111827' : '#fff',

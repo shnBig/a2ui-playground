@@ -135,12 +135,35 @@ function getComponentEntry(
 
 /**
  * 容器组件的子节点引用：
- * - children.explicitList：Column 等多子组件容器；
- * - child：Card 等单子组件容器。
+ * - children.explicitList：Column / Row / List 等多子容器；
+ * - child：Card / Button 等单子容器；
+ * - tabItems[].child：Tabs；
+ * - entryPointChild + contentChild：Modal。
  * children.template 在 treeBuild 时按数据模型展开，不写入 children。
  */
 function getChildIds(props: Record<string, unknown>): string[] {
   if (typeof props.child === 'string') return [props.child];
+
+  const fromTabs: string[] = [];
+  if (Array.isArray(props.tabItems)) {
+    for (const item of props.tabItems) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        !Array.isArray(item) &&
+        typeof (item as Record<string, unknown>).child === 'string'
+      ) {
+        fromTabs.push((item as Record<string, unknown>).child as string);
+      }
+    }
+  }
+  if (fromTabs.length > 0) return fromTabs;
+
+  const modalKids: string[] = [];
+  if (typeof props.entryPointChild === 'string') modalKids.push(props.entryPointChild);
+  if (typeof props.contentChild === 'string') modalKids.push(props.contentChild);
+  if (modalKids.length > 0) return modalKids;
+
   const children = props.children;
   if (!children || typeof children !== 'object') return [];
   const explicitList = (children as Record<string, unknown>).explicitList;

@@ -34,6 +34,7 @@ export function Column({ distribution, alignment, children, componentId }: Colum
   return (
     <div
       id={componentId}
+      className="a2ui-column"
       style={{
         display: 'flex',
         flexDirection: 'column',
