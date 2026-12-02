@@ -26,6 +26,9 @@ import bindingCheckJsonl from '@a2ui/core/mock/binding-check.jsonl?raw';
 import shoppingCartJsonl from '@a2ui/core/mock/shopping-cart.jsonl?raw';
 import localUpdateJsonl from '@a2ui/core/mock/local-update.jsonl?raw';
 import layoutExtrasJsonl from '@a2ui/core/mock/layout-extras.jsonl?raw';
+import settingsModalJsonl from '@a2ui/core/mock/settings-modal.jsonl?raw';
+import videoNotesJsonl from '@a2ui/core/mock/video-notes.jsonl?raw';
+
 import { A2UIView, useA2UI } from '@a2ui/react';
 import './App.css';
 
@@ -34,6 +37,7 @@ const CHUNK_SIZE = 24;
 const CHUNK_INTERVAL = 40;
 const AGENT_URL = '/agent';
 const CHAT_URL = '/chat';
+const EVAL_CASES_URL = '/eval/cases';
 const REACT_CATALOG_ID =
   'https://a2ui.org/specification/v0_8/catalogs/react/react_catalog.json';
 
@@ -43,6 +47,16 @@ const SCENARIOS = {
     label: 'Row / Tabs / Modal',
     mode: 'local' as const,
     jsonl: layoutExtrasJsonl,
+  },
+  settings: {
+    label: '设置弹层',
+    mode: 'local' as const,
+    jsonl: settingsModalJsonl,
+  },
+  notes: {
+    label: '课堂笔记',
+    mode: 'local' as const,
+    jsonl: videoNotesJsonl,
   },
   cart: { label: '购物车', mode: 'local' as const, jsonl: shoppingCartJsonl },
   binding: { label: '数据绑定', mode: 'local' as const, jsonl: bindingCheckJsonl },
@@ -81,6 +95,11 @@ type ChatSseEvent =
   | { type: 'delta'; text: string }
   | { type: 'done'; reply: string; model: string }
   | { type: 'error'; error: string };
+
+type EvalPrompt = {
+  id: string;
+  prompt: string;
+};
 
 const CHAT_STATUS_LABEL: Record<ChatStreamStatus, string> = {
   connecting: '连接模型中…',
@@ -179,12 +198,16 @@ export default function App() {
   const [storeModalOpen, setStoreModalOpen] = useState(false);
   const [errorModalOpen, setErrorModalOpen] = useState(false);
   const [jsonModalOpen, setJsonModalOpen] = useState(false);
+  const [evalPrompts, setEvalPrompts] = useState<EvalPrompt[]>([]);
+  const [activeEvalId, setActiveEvalId] = useState<string | null>(null);
 
   const timerRef = useRef<number | null>(null);
   const streamRef = useRef<JsonlStreamParser | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerCaretRef = useRef<number | null>(null);
 
   const activeScenario = SCENARIOS[scenarioId];
   const isAgentScenario = !chatOnly && activeScenario.mode === 'agent';
@@ -196,6 +219,69 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isStreaming]);
 
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    const caret = composerCaretRef.current;
+    if (caret != null) {
+      composerCaretRef.current = null;
+      el.selectionStart = caret;
+      el.selectionEnd = caret;
+    }
+    const start = el.getBoundingClientRect().height;
+    el.style.transition = 'none';
+    el.style.overflowY = 'hidden';
+    el.style.height = 'auto';
+    const border = el.offsetHeight - el.clientHeight;
+    const next = el.scrollHeight + border;
+    const max = Number.parseFloat(getComputedStyle(el).maxHeight);
+    const capped = Number.isFinite(max) && next > max;
+    const target = capped ? max : next;
+    el.style.height = `${start}px`;
+    void el.offsetHeight;
+    el.style.transition = '';
+    if (Math.abs(start - target) < 1) {
+      el.style.height = `${target}px`;
+      el.style.overflowY = capped ? 'auto' : 'hidden';
+      return;
+    }
+    el.style.height = `${target}px`;
+    const finish = (event: TransitionEvent) => {
+      if (event.propertyName !== 'height') return;
+      el.style.overflowY = capped ? 'auto' : 'hidden';
+    };
+    el.addEventListener('transitionend', finish);
+    return () => el.removeEventListener('transitionend', finish);
+  }, [input]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(EVAL_CASES_URL)
+      .then((response) => {
+        if (!response.ok) throw new Error(`评测列表 ${response.status}`);
+        return response.json() as Promise<{ cases?: EvalPrompt[] }>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const cases = Array.isArray(data.cases) ? data.cases : [];
+        setEvalPrompts(
+          cases.filter(
+            (item) =>
+              item &&
+              typeof item.id === 'string' &&
+              typeof item.prompt === 'string' &&
+              item.prompt.trim().length > 0,
+          ),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setEvalPrompts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(
     () => () => {
       if (timerRef.current !== null) clearTimeout(timerRef.current);
@@ -203,6 +289,15 @@ export default function App() {
     },
     [],
   );
+
+  const applyEvalPrompt = (item: EvalPrompt) => {
+    setChatOnly(false);
+    setScenarioId('agent');
+    setPendingImage(null);
+    setActiveEvalId(item.id);
+    setInput(item.prompt);
+    composerRef.current?.focus();
+  };
 
   const appendMessage = useCallback(
     (role: ChatRole, content: string, extras?: { imageUrl?: string }) => {
@@ -491,6 +586,9 @@ export default function App() {
                 content: `协议渲染中… 已接收 ${a2uiCount} 条 A2UI 消息`,
                 a2uiCount,
               });
+              await new Promise<void>((resolve) => {
+                requestAnimationFrame(() => resolve());
+              });
             } else if (event.type === 'RUN_STARTED' || phase === 'model_returning') {
               setStatus('model_returning', {
                 content: '模型返回中…',
@@ -612,10 +710,19 @@ export default function App() {
   ]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key !== 'Enter') return;
+    if (event.altKey) {
       event.preventDefault();
-      void handleSend();
+      const el = event.currentTarget;
+      const start = el.selectionStart ?? input.length;
+      const end = el.selectionEnd ?? start;
+      composerCaretRef.current = start + 1;
+      setInput(`${input.slice(0, start)}\n${input.slice(end)}`);
+      return;
     }
+    if (event.shiftKey) return;
+    event.preventDefault();
+    void handleSend();
   };
 
   return (
@@ -658,6 +765,27 @@ export default function App() {
             }))}
           />
         </div>
+
+        {evalPrompts.length > 0 ? (
+          <div className="eval-prompts">
+            <div className="eval-prompts-title">评测提示词</div>
+            <ul>
+              {evalPrompts.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={item.id === activeEvalId ? 'active' : undefined}
+                    title={item.prompt}
+                    onClick={() => applyEvalPrompt(item)}
+                  >
+                    <span className="eval-prompt-id">{item.id}</span>
+                    <span className="eval-prompt-text">{item.prompt}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         <div className="chat-messages">
           {messages.length === 0 ? (
@@ -713,13 +841,15 @@ export default function App() {
             </div>
           ) : null}
           <textarea
+            ref={composerRef}
             value={input}
+            rows={3}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={onComposerKeyDown}
             placeholder={
               isAgentScenario
-                ? '描述想生成的界面…可附图（Enter 发送）'
-                : '输入消息…（Enter 发送，Shift+Enter 换行）'
+                ? '描述想生成的界面…可附图（Enter 发送，Alt+Enter 换行）'
+                : '输入消息…（Enter 发送，Alt+Enter 换行）'
             }
             disabled={isStreaming}
           />

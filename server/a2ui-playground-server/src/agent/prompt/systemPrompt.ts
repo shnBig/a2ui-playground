@@ -50,6 +50,13 @@ function componentNotes(catalog: ResolvedCatalog): string {
   if (names.has('List')) {
     lines.push('- List 重复数据：children.template + dataBinding 指向 valueMap 列表；模板内 path 用相对路径如 "name"');
   }
+  if (names.has('Icon')) {
+    lines.push(
+      catalog.iconNames.length > 0
+        ? '- 界面需要图标时，先调用 list_icons 获取当前组件库允许的图标名，再写 Icon。name 只能用返回的 names，写成 {"literalString":"star"}。不需要图标时不要调用。'
+        : '- Icon.name 写成 {"literalString":"star"}',
+    );
+  }
   if (names.has('Button') && names.has('TextField')) {
     lines.push(
       '- 聊天发送：TextField.text 为 { "path": "/draft" }；按钮 action.name 为 "send"，type 为 "localUpdate"，dataModelUpdate 不带 path，contents 只有 { "key": "draft", "valueString": "" }',
@@ -66,8 +73,9 @@ export function buildA2uiSystemPrompt(catalog: ResolvedCatalog): string {
 - 每个对象顶层有且仅有一个 key，必须是以下之一：
   beginRendering | surfaceUpdate | dataModelUpdate | deleteSurface
 - **必须**至少包含 1 条 surfaceUpdate，且 components 非空；只有 beginRendering/dataModelUpdate 无法渲染。
-- 推荐顺序：beginRendering → surfaceUpdate（可拆多条，但每条须是完整 JSON）→ dataModelUpdate（绑定/列表数据时）
-- 优先每个对象单行输出；若换行 pretty-print，也必须保证花括号完整闭合。
+- 推荐顺序：beginRendering → 多条 surfaceUpdate → dataModelUpdate（有绑定或列表时）
+- 每条 surfaceUpdate 只放 1 个组件，按树的先序：先根节点，再子节点。不要把整棵树放进同一条 surfaceUpdate。
+- 每个对象单独输出；花括号必须完整闭合。
 
 ## catalog / 组件白名单
 - 本次客户端只能渲染下面这些组件。禁止使用名单之外的组件。

@@ -14,7 +14,11 @@ export function CheckBox({ label, value, componentId }: CheckBoxProps) {
       id={componentId}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
     >
-      <input type="checkbox" defaultChecked={value?.literalBoolean ?? false} />
+      <input
+        key={String(value?.literalBoolean ?? 'empty')}
+        type="checkbox"
+        defaultChecked={value?.literalBoolean ?? false}
+      />
       <span>{label?.literalString ?? ''}</span>
     </label>
   );

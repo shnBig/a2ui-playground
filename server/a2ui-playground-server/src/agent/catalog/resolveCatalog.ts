@@ -29,6 +29,8 @@ export type ResolvedCatalog = {
   componentNames: string[];
   /** 组件名 → 一行说明，喂给 prompt */
   summaries: string[];
+  /** Icon.name.literalString 的枚举。模型通过 list_icons 获取，不写进提示词。 */
+  iconNames: string[];
 };
 
 const registry = new Map<string, CatalogDefinition>();
@@ -73,6 +75,19 @@ export function parseClientCapabilities(value: unknown): A2uiClientCapabilities 
   return { supportedCatalogIds: ids, inlineCatalogs: inline };
 }
 
+function readStringEnum(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string' && item.length > 0);
+}
+
+/** 从组件 schema 取出 Icon.name.literalString.enum */
+export function iconNamesFromComponent(schema: unknown): string[] {
+  if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) return [];
+  const name = (schema as { properties?: { name?: { properties?: { literalString?: { enum?: unknown } } } } })
+    .properties?.name;
+  return readStringEnum(name?.properties?.literalString?.enum);
+}
+
 function summarizeComponent(name: string, schema: unknown): string {
   if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) {
     return name;
@@ -94,6 +109,7 @@ export function toResolvedCatalog(catalog: CatalogDefinition): ResolvedCatalog {
     catalogId: catalog.catalogId,
     componentNames,
     summaries: componentNames.map((name) => summarizeComponent(name, catalog.components[name])),
+    iconNames: iconNamesFromComponent(catalog.components.Icon),
   };
 }
 

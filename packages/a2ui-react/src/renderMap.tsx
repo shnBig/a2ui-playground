@@ -149,7 +149,14 @@ export const renderMap: RenderMap<ReactElement> = {
   ),
 
   Icon: (props, context) => (
-    <Icon componentId={context.componentId} name={asStringValue(props.name)} />
+    <Icon
+      componentId={context.componentId}
+      name={
+        typeof props.name === 'string' || (props.name !== null && typeof props.name === 'object')
+          ? (props.name as string | { literalString?: string })
+          : undefined
+      }
+    />
   ),
 
   Video: (props, context) => (

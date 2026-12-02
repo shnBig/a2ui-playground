@@ -23,6 +23,7 @@ export function DateTimeInput({
   return (
     <input
       id={componentId}
+      key={value?.literalString ?? 'empty'}
       type={inputType}
       defaultValue={value?.literalString ?? ''}
       style={{ padding: 6, border: '1px solid #d9d9d9', borderRadius: 4 }}

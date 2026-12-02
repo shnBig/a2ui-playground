@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { A2uiStringValue } from './types.js';
 
 export interface ImageProps {
@@ -21,20 +21,38 @@ const SIZE_BY_HINT: Record<string, CSSProperties> = {
   header: { width: '100%', height: 200 },
 };
 
-/** A2UI Image 组件：url 缺失时不渲染 */
+/** A2UI Image 组件：url 缺失时不渲染，加载失败时用灰底占位 */
 export function Image({ url, altText, fit, usageHint, componentId }: ImageProps) {
   const src = url?.literalString;
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   if (!src) return null;
+
+  const sized = usageHint ? SIZE_BY_HINT[usageHint] : undefined;
+  if (failedSrc === src) {
+    return (
+      <div
+        id={componentId}
+        role="img"
+        aria-label={altText?.literalString || '图片加载失败'}
+        style={{
+          display: 'block',
+          background: '#e5e7eb',
+          ...(sized ?? { width: '100%', height: 160 }),
+        }}
+      />
+    );
+  }
 
   return (
     <img
       id={componentId}
       src={src}
       alt={altText?.literalString ?? ''}
+      onError={() => setFailedSrc(src)}
       style={{
         display: 'block',
         objectFit: (fit as CSSProperties['objectFit']) ?? 'cover',
-        ...(usageHint ? SIZE_BY_HINT[usageHint] : undefined),
+        ...sized,
       }}
     />
   );

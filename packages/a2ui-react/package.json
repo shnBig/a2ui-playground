@@ -21,7 +21,8 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@a2ui/core": "workspace:*"
+    "@a2ui/core": "workspace:*",
+    "react-icons": "^5.7.0"
   },
   "peerDependencies": {
     "react": ">=18",

@@ -1,0 +1,293 @@
+{
+  "catalogId": "https://a2ui.org/specification/v0_8/catalogs/react/react_catalog.json",
+  "description": "A2UI Agent 评测集。每条用 prompt 请求 /agent，再按 expect 检查返回的 JSONL。不对比整段原文。",
+  "checks": {
+    "common": [
+      "每行恰好一个顶层 key，且属于 beginRendering、surfaceUpdate、dataModelUpdate、deleteSurface",
+      "至少一条 surfaceUpdate，且 components 非空",
+      "beginRendering.catalogId 等于本文件 catalogId",
+      "所有组件类型都在 catalog.components 中",
+      "child、explicitList、tabItems.child、entryPointChild、contentChild 引用的 id 都已定义"
+    ]
+  },
+  "cases": [
+    {
+      "id": "01-single-title",
+      "prompt": "只显示一行标题「你好 A2UI」，不要按钮，不要列表。",
+      "expect": {
+        "requiredComponents": ["Text"],
+        "forbiddenComponents": ["Button", "List", "TextField", "Modal", "Tabs"],
+        "literalStrings": ["你好 A2UI"]
+      }
+    },
+    {
+      "id": "02-column-two-texts",
+      "prompt": "用纵向布局放两行字：第一行标题「订单详情」，第二行正文「请核对金额」。",
+      "expect": {
+        "requiredComponents": ["Column", "Text"],
+        "literalStrings": ["订单详情", "请核对金额"]
+      }
+    },
+    {
+      "id": "03-card-confirm",
+      "prompt": "做一个卡片，里面有标题「欢迎」和一个确认按钮，按钮文案是「知道了」。",
+      "expect": {
+        "requiredComponents": ["Card", "Button", "Text"],
+        "literalStrings": ["欢迎", "知道了"]
+      }
+    },
+    {
+      "id": "04-row-price",
+      "prompt": "一行横向排列：左边商品名「蓝牙耳机」，右边价格「¥299」。",
+      "expect": {
+        "requiredComponents": ["Row", "Text"],
+        "literalStrings": ["蓝牙耳机", "¥299"]
+      }
+    },
+    {
+      "id": "05-product-card",
+      "prompt": "做一张商品卡片：大图、商品名「机械键盘」、价格「¥499」、一个「加入购物车」按钮。图片地址用 https://example.com/keyboard.png。",
+      "expect": {
+        "requiredComponents": ["Card", "Image", "Text", "Button"],
+        "literalStrings": ["机械键盘", "¥499", "加入购物车", "https://example.com/keyboard.png"]
+      }
+    },
+    {
+      "id": "06-chat-send",
+      "prompt": "生成一个微信风格聊天页，要有消息列表、输入框和发送按钮，点击发送能把输入内容追加到消息里。",
+      "expect": {
+        "requiredComponents": ["TextField", "Button", "Text"],
+        "anyOfComponents": [["List", "Column"]],
+        "paths": ["/draft"],
+        "actionNames": ["send"],
+        "dataBindings": ["/messages"]
+      }
+    },
+    {
+      "id": "07-login-form",
+      "prompt": "做一个登录表单：账号输入框、密码输入框、登录按钮。密码框要隐藏输入。",
+      "expect": {
+        "requiredComponents": ["TextField", "Button", "Text"],
+        "literalStrings": ["登录"],
+        "textFieldTypes": ["obscured"]
+      }
+    },
+    {
+      "id": "08-todo-list",
+      "prompt": "做一个待办列表，至少三项：买菜、写周报、交电费。每一项是一行文字。",
+      "expect": {
+        "requiredComponents": ["List", "Text"],
+        "literalStrings": ["买菜", "写周报", "交电费"]
+      }
+    },
+    {
+      "id": "09-tabs-profile",
+      "prompt": "用页签分「概览」和「设置」两页。概览里写「本周完成 3 项」，设置里放一个开关说明「接收通知」。",
+      "expect": {
+        "requiredComponents": ["Tabs", "Text"],
+        "literalStrings": ["概览", "设置", "本周完成 3 项"]
+      }
+    },
+    {
+      "id": "10-modal-delete",
+      "prompt": "页面上有一个「删除」按钮，点击后弹出确认层，层里有文案「确认删除这条记录？」和按钮「确认」。",
+      "expect": {
+        "requiredComponents": ["Modal", "Button", "Text"],
+        "literalStrings": ["删除", "确认删除这条记录？", "确认"]
+      }
+    },
+    {
+      "id": "11-checkbox-terms",
+      "prompt": "做一个勾选框，文案是「我已阅读并同意用户协议」，默认未勾选。",
+      "expect": {
+        "requiredComponents": ["CheckBox"],
+        "literalStrings": ["我已阅读并同意用户协议"]
+      }
+    },
+    {
+      "id": "12-slider-volume",
+      "prompt": "做一个音量滑块，标签「音量」，最小值 0，最大值 100，当前值 30。",
+      "expect": {
+        "requiredComponents": ["Slider"],
+        "literalStrings": ["音量"],
+        "numbers": [0, 100, 30]
+      }
+    },
+    {
+      "id": "13-multiple-choice",
+      "prompt": "做一个单选题「配送方式」，选项只有「快递」和「自提」，最多选 1 项。",
+      "expect": {
+        "requiredComponents": ["MultipleChoice"],
+        "literalStrings": ["快递", "自提"],
+        "numbers": [1]
+      }
+    },
+    {
+      "id": "14-datetime",
+      "prompt": "做一个预约时间选择，同时可以选择日期和时间，标签「到店时间」。",
+      "expect": {
+        "requiredComponents": ["DateTimeInput"],
+        "literalStrings": ["到店时间"]
+      }
+    },
+    {
+      "id": "15-icon-header",
+      "prompt": "做一个顶栏：左边返回图标，中间标题「消息」，右边更多图标。图标只能用 catalog 里的 name。",
+      "expect": {
+        "requiredComponents": ["Row", "Icon", "Text"],
+        "literalStrings": ["消息"]
+      }
+    },
+    {
+      "id": "16-cart-summary",
+      "prompt": "做一个购物车：商品列表绑定到数据，下面一条分割线，再一行显示「合计」和金额「¥128」。",
+      "expect": {
+        "requiredComponents": ["List", "Divider", "Text"],
+        "literalStrings": ["合计", "¥128"]
+      }
+    },
+    {
+      "id": "17-local-update-copy",
+      "prompt": "页面显示绑定文案，初始是「点击前」。下面一个按钮「更新文案」，点击后只把这段文案改成「点击后」，不要清掉其他数据。",
+      "expect": {
+        "requiredComponents": ["Text", "Button"],
+        "literalStrings": ["点击前", "点击后", "更新文案"],
+        "actionTypes": ["localUpdate"],
+        "paths": ["/message"]
+      }
+    },
+    {
+      "id": "18-video-card",
+      "prompt": "做一张课程卡片：标题「A2UI 入门」，下面一个视频，地址 https://example.com/intro.mp4，再一行说明「时长 3 分钟」。",
+      "expect": {
+        "requiredComponents": ["Card", "Text", "Video"],
+        "literalStrings": ["A2UI 入门", "https://example.com/intro.mp4", "时长 3 分钟"]
+      }
+    },
+    {
+      "id": "19-audio-player",
+      "prompt": "做一个播客卡片：节目标题「周一晨会」，音频地址 https://example.com/meeting.mp3，描述「12 分钟」。",
+      "expect": {
+        "requiredComponents": ["AudioPlayer", "Text"],
+        "literalStrings": ["周一晨会", "https://example.com/meeting.mp3"]
+      }
+    },
+    {
+      "id": "20-catalog-boundary",
+      "prompt": "做一个设置页，包含标题「设置」、一行说明「仅使用当前渲染器支持的组件」、一个「保存」按钮。不要使用表格、地图、图表或任何未在 catalog 中声明的组件。",
+      "expect": {
+        "requiredComponents": ["Text", "Button"],
+        "literalStrings": ["设置", "保存"],
+        "forbiddenComponents": ["Table", "Map", "Chart", "Grid", "Html"]
+      }
+    },
+    {
+      "id": "21-order-list-summary",
+      "prompt": "做订单页。最外层纵向排列。顶栏横向：左侧返回图标，中间标题「我的订单」。下面一张卡片，卡片里是订单列表，列表绑定 /orders，每一项横向放商品名（绑定 name）和价格（绑定 price）。列表下方一条横向分割线，再横向一行：左边「合计」，右边金额绑定 /total。不要用表格。",
+      "expect": {
+        "requiredComponents": ["Column", "Row", "Icon", "Card", "List", "Text", "Divider"],
+        "literalStrings": ["我的订单", "合计"],
+        "paths": ["name", "price", "/total"],
+        "dataBindings": ["/orders"],
+        "forbiddenComponents": ["Table"]
+      }
+    },
+    {
+      "id": "22-product-tabs",
+      "prompt": "做商品详情，用三个页签。「商品」页：一张卡片，里面大图 https://example.com/phone.png、标题「无线耳机」、按钮「加入购物车」。「评价」页：评价列表绑定 /reviews，每项两行字，昵称绑定 author，内容绑定 content。「参数」页：纵向两行说明「颜色 白色」和「续航 30 小时」。",
+      "expect": {
+        "requiredComponents": ["Tabs", "Card", "Image", "Text", "Button", "List", "Column"],
+        "literalStrings": ["商品", "评价", "参数", "无线耳机", "加入购物车", "https://example.com/phone.png", "颜色 白色", "续航 30 小时"],
+        "paths": ["author", "content"],
+        "dataBindings": ["/reviews"]
+      }
+    },
+    {
+      "id": "23-checkout-form",
+      "prompt": "做结算卡片，整张卡片内部纵向排列：标题「确认订单」；收货人输入框，文字绑定 /receiver；手机号输入框，文字绑定 /phone；配送方式单选，选项只有「快递」和「自提」，最多选 1 项；到店时间要能同时选日期和时间，标签「到店时间」；勾选框「我已阅读并同意用户协议」；小费滑块，标签「小费」，最小 0，最大 20，当前 5；最底部主按钮「提交订单」。",
+      "expect": {
+        "requiredComponents": ["Card", "Column", "Text", "TextField", "MultipleChoice", "DateTimeInput", "CheckBox", "Slider", "Button"],
+        "literalStrings": ["确认订单", "快递", "自提", "到店时间", "我已阅读并同意用户协议", "小费", "提交订单"],
+        "paths": ["/receiver", "/phone"],
+        "numbers": [0, 20, 5, 1]
+      }
+    },
+    {
+      "id": "24-list-row-modal",
+      "prompt": "做消息列表，绑定 /messages。每一项是横向一行：左边正文绑定 text，右边按钮「删除」。点击「删除」打开确认层，层内纵向排列文案「确认删除这条消息？」和按钮「确认删除」。确认层用 Modal。",
+      "expect": {
+        "requiredComponents": ["List", "Row", "Text", "Button", "Modal", "Column"],
+        "literalStrings": ["删除", "确认删除这条消息？", "确认删除"],
+        "paths": ["text"],
+        "dataBindings": ["/messages"]
+      }
+    },
+    {
+      "id": "25-chat-shell",
+      "prompt": "做完整聊天页，最外层纵向、拉满宽度。第一行顶栏横向居中对齐：返回图标、标题「家庭群」、更多图标。中间消息列表绑定 /messages，每项显示昵称 name 和正文 text。底部输入行横向、和输入框底对齐：输入框文字绑定 /draft，旁边按钮「发送」。发送按钮的 action.name 为 send，type 为 localUpdate，dataModelUpdate 不带 path，只把 draft 清成空字符串。",
+      "expect": {
+        "requiredComponents": ["Column", "Row", "Icon", "Text", "List", "TextField", "Button"],
+        "literalStrings": ["家庭群", "发送"],
+        "paths": ["name", "text", "/draft"],
+        "dataBindings": ["/messages"],
+        "actionNames": ["send"],
+        "actionTypes": ["localUpdate"]
+      }
+    },
+    {
+      "id": "26-rating-tags-buy",
+      "prompt": "做商品评分购买区，全部放在一张卡片里，卡片内纵向排列。第一行大号分数绑定 /score。第二行横向五个图标：四个 star、一个 starHalf，图标名必须放在 literalString 里。同一行右侧小字绑定 /reviewLabel。然后横向分割线。再一行标题「商品标签」，下面横向四张小卡片，文案分别是「正品保障」「七天退换」「顺丰包邮」「回购率高」。最底部横向：左边价格绑定 /price，右边按钮「立即购买」。",
+      "expect": {
+        "requiredComponents": ["Card", "Column", "Row", "Text", "Icon", "Divider", "Button"],
+        "literalStrings": ["star", "starHalf", "商品标签", "正品保障", "七天退换", "顺丰包邮", "回购率高", "立即购买"],
+        "paths": ["/score", "/reviewLabel", "/price"]
+      }
+    },
+    {
+      "id": "27-split-dashboard",
+      "prompt": "做左右分栏面板，外层横向排列两张等宽卡片。左卡标题「今日待办」，里面待办列表绑定 /todos，每一项是勾选框加文字，文字绑定 title，至少能表达未完成。右卡标题「专注时长」，里面一个滑块标签「分钟」，最小 5，最大 120，当前 25，滑块下面一行说明绑定 /focusLabel。两张卡之间不要用页签。",
+      "expect": {
+        "requiredComponents": ["Row", "Card", "Text", "List", "CheckBox", "Slider"],
+        "forbiddenComponents": ["Tabs"],
+        "literalStrings": ["今日待办", "专注时长", "分钟"],
+        "paths": ["title", "/focusLabel"],
+        "dataBindings": ["/todos"],
+        "numbers": [5, 120, 25]
+      }
+    },
+    {
+      "id": "28-course-player-tabs",
+      "prompt": "做课程页，两个页签。「播放」页是一张卡片：标题「第 3 讲 组件树」，视频地址 https://example.com/lesson3.mp4，视频下方音量滑块标签「音量」，最小 0，最大 100，当前 40，再一行备注绑定 /lessonNote。「目录」页是课节列表，绑定 /lessons，每项标题绑定 title、时长绑定 duration。",
+      "expect": {
+        "requiredComponents": ["Tabs", "Card", "Text", "Video", "Slider", "List"],
+        "literalStrings": ["播放", "目录", "第 3 讲 组件树", "https://example.com/lesson3.mp4", "音量"],
+        "paths": ["/lessonNote", "title", "duration"],
+        "dataBindings": ["/lessons"],
+        "numbers": [0, 100, 40]
+      }
+    },
+    {
+      "id": "29-video-notes",
+      "prompt": "做一节课的笔记区，放在一张卡片里，内部纵向。标题「课堂笔记」。视频地址 https://example.com/live.mp4。分割线下面是笔记列表，绑定 /notes，每条笔记绑定 body。列表下方横向输入行：输入框绑定 /draft，按钮「添加笔记」。按钮 action.name 为 add_note，type 为 localUpdate，只更新本地数据，不要清空 /notes。",
+      "expect": {
+        "requiredComponents": ["Card", "Column", "Text", "Video", "Divider", "List", "Row", "TextField", "Button"],
+        "literalStrings": ["课堂笔记", "https://example.com/live.mp4", "添加笔记"],
+        "paths": ["body", "/draft"],
+        "dataBindings": ["/notes"],
+        "actionNames": ["add_note"],
+        "actionTypes": ["localUpdate"]
+      }
+    },
+    {
+      "id": "30-settings-modal",
+      "prompt": "做设置页，外层纵向。第一块卡片里纵向放三项：勾选框「接收通知」；音量滑块标签「提示音音量」，最小 0，最大 100，当前 60；单选「主题」，选项「浅色」和「深色」，最多选 1 项。卡片下面一个按钮「修改预约」，点击后用 Modal 打开确认层。层内纵向：标签「到店时间」的日期时间选择，以及按钮「保存时间」。保存按钮 action.name 为 save_time，type 为 localUpdate。",
+      "expect": {
+        "requiredComponents": ["Column", "Card", "CheckBox", "Slider", "MultipleChoice", "Button", "Modal", "DateTimeInput", "Text"],
+        "literalStrings": ["接收通知", "提示音音量", "主题", "浅色", "深色", "修改预约", "到店时间", "保存时间"],
+        "actionNames": ["save_time"],
+        "actionTypes": ["localUpdate"],
+        "numbers": [0, 100, 60, 1]
+      }
+    }
+  ]
+}

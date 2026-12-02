@@ -8,6 +8,7 @@ import bodyParser from 'koa-bodyparser';
 import { a2uiAgent } from './agent/a2uiAgent.js';
 import { createAgentHandler } from './routes/agent.js';
 import { chatHandler } from './routes/chat.js';
+import { evalCasesHandler } from './routes/evalCases.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 loadEnv({ path: path.resolve(__dirname, '../.env') });
@@ -48,6 +49,7 @@ router.get('/health', (ctx) => {
 
 router.post('/agent', createAgentHandler(a2uiAgent));
 router.post('/chat', chatHandler);
+router.get('/eval/cases', evalCasesHandler);
 
 app.use(router.routes());
 app.use(router.allowedMethods());
@@ -57,5 +59,6 @@ app.listen(PORT, () => {
   console.log(`  POST /agent           (A2UI Agent：A2UI 提示词 → JSONL SSE)`);
   console.log(`  POST /agent?sse=false (一次性 JSON { events })`);
   console.log(`  POST /chat            (纯模型对话，OpenAI 兼容)`);
+  console.log(`  GET  /eval/cases      (评测提示词列表)`);
   console.log(`  GET  /health`);
 });
